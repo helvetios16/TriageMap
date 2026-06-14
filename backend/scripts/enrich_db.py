@@ -12,7 +12,9 @@ import sqlite3
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 ROOT = Path(__file__).parent.parent
 DATA_DIR = ROOT / "data"
@@ -21,6 +23,10 @@ DB_PATH = ROOT / "db" / "bugsrepo.db"
 MAX_DESC_LEN = 2000
 MAX_COMMENT_LEN = 500
 MAX_COMMENTS_PER_BUG = 50
+
+# TF-IDF feature vector (human-readable terms) — same params as precompute.py
+TFIDF_MAX_FEATURES = 15_000
+TOP_TFIDF_TERMS = 15
 
 NOBODY = {"nobody@mozilla.org", "nobody", ""}
 
@@ -178,6 +184,58 @@ def main() -> None:
             )
         """)
         log("  Comment counts synchronized")
+
+    # ── TF-IDF terms (feature vector, human-readable) ─────────────────────────
+    tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "tfidf_terms" in tables:
+        log("tfidf_terms table already exists — skipping")
+    else:
+        # Reuse the exact same summary cleaning that produced the feature vectors
+        from precompute import clean_summary
+
+        log("Computing TF-IDF feature vector (same pipeline as precompute)…")
+        sdf = pd.read_parquet(DATA_DIR / "bug_metadata.parquet", columns=["Bug Id", "Summary"])
+        sdf = sdf.rename(columns={"Bug Id": "bug_id", "Summary": "summary"})
+        sdf = sdf.dropna(subset=["summary"])
+        sdf["bug_id"] = sdf["bug_id"].astype(int)
+        sdf = sdf.drop_duplicates(subset=["bug_id"]).reset_index(drop=True)
+
+        corpus = sdf["summary"].apply(clean_summary).tolist()
+        vectorizer = TfidfVectorizer(max_features=TFIDF_MAX_FEATURES, min_df=2, sublinear_tf=True)
+        tfidf = vectorizer.fit_transform(corpus).tocsr()
+        vocab = vectorizer.get_feature_names_out()
+        bug_ids = sdf["bug_id"].to_numpy()
+        log(f"  TF-IDF shape: {tfidf.shape}")
+
+        log("Creating tfidf_terms table…")
+        c.execute(
+            """
+            CREATE TABLE tfidf_terms (
+                bug_id  INTEGER NOT NULL,
+                term    TEXT,
+                weight  REAL
+            )
+            """
+        )
+
+        rows = []
+        for i in range(tfidf.shape[0]):
+            bid = int(bug_ids[i])
+            if bid not in db_bug_ids:
+                continue
+            start, end = tfidf.indptr[i], tfidf.indptr[i + 1]
+            if start == end:
+                continue
+            idx = tfidf.indices[start:end]
+            data = tfidf.data[start:end]
+            order = np.argsort(-data)[:TOP_TFIDF_TERMS]
+            for j in order:
+                rows.append((bid, str(vocab[idx[j]]), round(float(data[j]), 4)))
+
+        log(f"  Inserting {len(rows):,} TF-IDF term rows…")
+        c.executemany("INSERT INTO tfidf_terms VALUES (?,?,?)", rows)
+        c.execute("CREATE INDEX idx_tfidf_bug ON tfidf_terms(bug_id)")
+        log("  tfidf_terms table ready")
 
     conn.commit()
     conn.close()

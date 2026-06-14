@@ -278,6 +278,7 @@ def write_db(bugs: pd.DataFrame, labels: np.ndarray, coords: np.ndarray,
     bugs["y"] = coords[:, 1]
     bugs["description"] = None  # filled from desc_rows below
 
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
