@@ -1,16 +1,33 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api, type ClusterSummary, type ClusterGraph, type BugNode, type WordCount, type BugComment } from '@/api'
+import {
+  api,
+  type ClusterSummary,
+  type ClusterGraph,
+  type BugNode,
+  type WordCount,
+  type TfidfTerm,
+  type BugComment,
+  type TriageRecommendation,
+  type SemanticPoints,
+} from '@/api'
 
 export type ViewMode = 'clusters' | 'cluster'
 
 export const useGraphStore = defineStore('graph', () => {
   const clusters = ref<ClusterSummary[]>([])
+  const points = ref<SemanticPoints | null>(null)
   const clusterGraph = ref<ClusterGraph | null>(null)
   const selectedBug = ref<BugNode | null>(null)
   const wordcloud = ref<WordCount[]>([])
+  const features = ref<TfidfTerm[]>([])
+  const recommendations = ref<TriageRecommendation | null>(null)
+  const clusterWordcloud = ref<WordCount[]>([])
   const comments = ref<BugComment[]>([])
   const hoveredWord = ref<{ word: string; color: string } | null>(null)
+  const commentFilterWord = ref<string | null>(null)
+  const hoveredKeyword = ref<string | null>(null)
+  const searchQuery = ref('')
   const commentsLoading = ref(false)
   const viewMode = ref<ViewMode>('clusters')
   const selectedClusterId = ref<number | null>(null)
@@ -20,12 +37,16 @@ export const useGraphStore = defineStore('graph', () => {
   async function loadClusters() {
     loading.value = true
     error.value = null
+    searchQuery.value = ''
     try {
       clusters.value = await api.getClusters()
       viewMode.value = 'clusters'
       clusterGraph.value = null
+      clusterWordcloud.value = []
       selectedBug.value = null
       wordcloud.value = []
+      features.value = []
+      recommendations.value = null
       selectedClusterId.value = null
     } catch {
       error.value = 'Error cargando clusters'
@@ -34,15 +55,46 @@ export const useGraphStore = defineStore('graph', () => {
     }
   }
 
+  // Vista inicial: mapa semántico (todos los bugs como nube de puntos)
+  async function loadPoints() {
+    loading.value = true
+    error.value = null
+    searchQuery.value = ''
+    try {
+      if (!points.value) {
+        const [pts, cls] = await Promise.all([api.getPoints(), api.getClusters()])
+        points.value = pts
+        clusters.value = cls
+      }
+      viewMode.value = 'clusters'
+      clusterGraph.value = null
+      clusterWordcloud.value = []
+      selectedBug.value = null
+      wordcloud.value = []
+      features.value = []
+      recommendations.value = null
+      selectedClusterId.value = null
+    } catch {
+      error.value = 'Error cargando el mapa semántico'
+    } finally {
+      loading.value = false
+    }
+  }
+
   async function loadCluster(id: number) {
     loading.value = true
     error.value = null
+    searchQuery.value = ''
     try {
       selectedClusterId.value = id
-      clusterGraph.value = await api.getCluster(id)
+      const [graph, wc] = await Promise.all([api.getCluster(id), api.getClusterWordcloud(id)])
+      clusterGraph.value = graph
+      clusterWordcloud.value = wc
       viewMode.value = 'cluster'
       selectedBug.value = null
       wordcloud.value = []
+      features.value = []
+      recommendations.value = null
     } catch {
       error.value = `Error cargando cluster ${id}`
     } finally {
@@ -54,10 +106,19 @@ export const useGraphStore = defineStore('graph', () => {
     loading.value = true
     error.value = null
     comments.value = []
+    commentFilterWord.value = null
+    hoveredKeyword.value = null
     try {
-      const [bug, wc] = await Promise.all([api.getBug(id), api.getWordcloud(id)])
+      const [bug, wc, feats, recs] = await Promise.all([
+        api.getBug(id),
+        api.getWordcloud(id),
+        api.getFeatures(id),
+        api.getRecommendations(id),
+      ])
       selectedBug.value = bug
       wordcloud.value = wc
+      features.value = feats
+      recommendations.value = recs
     } catch {
       error.value = `Error cargando bug ${id}`
     } finally {
@@ -76,16 +137,45 @@ export const useGraphStore = defineStore('graph', () => {
     }
   }
 
+  async function loadClusterPreview(id: number) {
+    return await api.getClusterPreview(id)
+  }
+
   function clearSelectedBug() {
     selectedBug.value = null
     wordcloud.value = []
+    features.value = []
+    recommendations.value = null
     comments.value = []
+    commentFilterWord.value = null
+    hoveredKeyword.value = null
   }
 
   return {
-    clusters, clusterGraph, selectedBug, wordcloud, comments, commentsLoading,
+    clusters,
+    points,
+    clusterGraph,
+    selectedBug,
+    wordcloud,
+    features,
+    recommendations,
+    clusterWordcloud,
+    comments,
+    commentsLoading,
     hoveredWord,
-    viewMode, selectedClusterId, loading, error,
-    loadClusters, loadCluster, selectBug, loadComments, clearSelectedBug,
+    commentFilterWord,
+    hoveredKeyword,
+    searchQuery,
+    viewMode,
+    selectedClusterId,
+    loading,
+    error,
+    loadClusters,
+    loadPoints,
+    loadCluster,
+    selectBug,
+    loadComments,
+    clearSelectedBug,
+    loadClusterPreview,
   }
 })

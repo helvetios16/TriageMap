@@ -27,6 +27,17 @@ const scaled = computed(() =>
       color: wordColor(w.word),
     })),
 )
+const activeWord = computed(() => {
+  return store.selectedBug ? store.commentFilterWord : store.searchQuery
+})
+
+function handleWordClick(word: string) {
+  if (store.selectedBug) {
+    store.commentFilterWord = store.commentFilterWord === word ? null : word
+  } else {
+    store.searchQuery = store.searchQuery === word ? '' : word
+  }
+}
 </script>
 
 <template>
@@ -35,15 +46,36 @@ const scaled = computed(() =>
       v-for="item in scaled"
       :key="item.word"
       class="word"
-      :style="{ 
-        fontSize: item.size + 'px', 
+      :class="{ active: activeWord === item.word }"
+      :style="{
+        fontSize: item.size + 'px',
         color: item.color,
-        opacity: store.hoveredWord && store.hoveredWord.word !== item.word ? 0.35 : 0.9,
-        transform: store.hoveredWord && store.hoveredWord.word === item.word ? 'scale(1.08)' : 'scale(1)'
+        opacity: store.hoveredWord
+          ? store.hoveredWord.word === item.word
+            ? 1
+            : 0.3
+          : activeWord
+            ? activeWord === item.word
+              ? 1
+              : 0.4
+            : 0.9,
+        transform:
+          store.hoveredWord && store.hoveredWord.word === item.word ? 'scale(1.08)' : 'scale(1)',
+        textDecoration: activeWord === item.word ? 'underline' : 'none',
+        textDecorationColor: item.color,
+        textDecorationThickness: '2px',
+        textUnderlineOffset: '4px',
       }"
-      :title="`${item.word}: ${item.count}`"
+      :title="
+        activeWord === item.word
+          ? 'Quitar filtro'
+          : store.selectedBug
+            ? `Filtrar comentarios por: ${item.word} (${item.count})`
+            : `Buscar en el grafo: ${item.word} (${item.count})`
+      "
       @mouseenter="store.hoveredWord = { word: item.word, color: item.color }"
       @mouseleave="store.hoveredWord = null"
+      @click="handleWordClick(item.word)"
     >
       {{ item.word }}
     </span>

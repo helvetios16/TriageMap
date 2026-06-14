@@ -3,41 +3,67 @@ import { computed } from 'vue'
 import type { BugNode, WordCount } from '@/api'
 import WordCloud from './WordCloud.vue'
 
-const props = defineProps<{ bug: BugNode, wordcloud: WordCount[] }>()
+const props = defineProps<{ bug: BugNode; wordcloud: WordCount[] }>()
 const emit = defineEmits<{ close: [] }>()
 
 const priorityClass: Record<string, string> = {
-  P1: 'p1', P2: 'p2', P3: 'p3', P4: 'p4', P5: 'p5',
+  P1: 'p1',
+  P2: 'p2',
+  P3: 'p3',
+  P4: 'p4',
+  P5: 'p5',
 }
 const severityClass: Record<string, string> = {
-  blocker: 'sev-blocker', critical: 'sev-critical', major: 'sev-major',
-  normal: 'sev-normal', minor: 'sev-minor', trivial: 'sev-trivial',
+  blocker: 'sev-blocker',
+  critical: 'sev-critical',
+  major: 'sev-major',
+  normal: 'sev-normal',
+  minor: 'sev-minor',
+  trivial: 'sev-trivial',
 }
 const statusClass: Record<string, string> = {
-  NEW: 'st-new', UNCONFIRMED: 'st-new', ASSIGNED: 'st-assigned',
-  'IN PROGRESS': 'st-assigned', RESOLVED: 'st-resolved', VERIFIED: 'st-resolved',
-  CLOSED: 'st-closed', REOPENED: 'st-new',
+  NEW: 'st-new',
+  UNCONFIRMED: 'st-new',
+  ASSIGNED: 'st-assigned',
+  'IN PROGRESS': 'st-assigned',
+  RESOLVED: 'st-resolved',
+  VERIFIED: 'st-resolved',
+  CLOSED: 'st-closed',
+  REOPENED: 'st-new',
 }
 const resolutionClass: Record<string, string> = {
-  FIXED: 'res-fixed', DUPLICATE: 'res-duplicate', WONTFIX: 'res-wontfix',
-  WORKSFORME: 'res-wontfix', INVALID: 'res-invalid', INCOMPLETE: 'res-incomplete',
+  FIXED: 'res-fixed',
+  DUPLICATE: 'res-duplicate',
+  WONTFIX: 'res-wontfix',
+  WORKSFORME: 'res-wontfix',
+  INVALID: 'res-invalid',
+  INCOMPLETE: 'res-incomplete',
 }
 const typeClass: Record<string, string> = {
-  defect: 'type-defect', enhancement: 'type-enhancement', task: 'type-task',
+  defect: 'type-defect',
+  enhancement: 'type-enhancement',
+  task: 'type-task',
 }
 
 function formatDate(iso: string | null | undefined): string | null {
   if (!iso) return null
   const d = new Date(iso)
-  return isNaN(d.getTime()) ? null : d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
+  return isNaN(d.getTime())
+    ? null
+    : d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 const keywords = computed(() =>
-  props.bug.keywords ? props.bug.keywords.split(',').map(k => k.trim()).filter(Boolean) : []
+  props.bug.keywords
+    ? props.bug.keywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean)
+    : [],
 )
 
-const createdAt  = computed(() => formatDate(props.bug.creation_time))
-const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
+const createdAt = computed(() => formatDate(props.bug.creation_time))
+const updatedAt = computed(() => formatDate(props.bug.last_change_time))
 </script>
 
 <template>
@@ -103,7 +129,11 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
 
       <span class="label">Resolución</span>
       <span class="value">
-        <span v-if="bug.resolution" class="badge" :class="resolutionClass[bug.resolution] ?? 'default'">
+        <span
+          v-if="bug.resolution"
+          class="badge"
+          :class="resolutionClass[bug.resolution] ?? 'default'"
+        >
           {{ bug.resolution }}
         </span>
         <span v-else class="value-muted">—</span>
@@ -138,8 +168,17 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
     <div class="divider" />
 
     <div class="section-title">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
       </svg>
       Nube de palabras
     </div>
@@ -186,10 +225,15 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
   line-height: 1;
 }
-.close-btn:hover { background: #21262d; color: #e2e8f0; }
+.close-btn:hover {
+  background: #21262d;
+  color: #e2e8f0;
+}
 
 .summary {
   font-size: 14px;
@@ -213,7 +257,10 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
   overflow-y: auto;
 }
 
-.divider { height: 1px; background: #21262d; }
+.divider {
+  height: 1px;
+  background: #21262d;
+}
 
 .keywords {
   display: flex;
@@ -245,10 +292,23 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
   white-space: nowrap;
 }
 
-.value        { font-size: 13px; color: #c9d1d9; }
-.component-val { font-size: 12px; color: #8b949e; }
-.email-val    { font-size: 11px; color: #8b949e; word-break: break-all; }
-.value-muted  { font-size: 13px; color: #4a5568; }
+.value {
+  font-size: 13px;
+  color: #c9d1d9;
+}
+.component-val {
+  font-size: 12px;
+  color: #8b949e;
+}
+.email-val {
+  font-size: 11px;
+  color: #8b949e;
+  word-break: break-all;
+}
+.value-muted {
+  font-size: 13px;
+  color: #4a5568;
+}
 
 .badge {
   display: inline-block;
@@ -259,39 +319,111 @@ const updatedAt  = computed(() => formatDate(props.bug.last_change_time))
 }
 
 /* Priority */
-.p1 { background: #3d1219; color: #fc5c65; }
-.p2 { background: #3d2010; color: #fd9644; }
-.p3 { background: #3d2e00; color: #fed330; }
-.p4 { background: #0d3320; color: #26de81; }
-.p5 { background: #0d2e30; color: #2bcbba; }
+.p1 {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.p2 {
+  background: #3d2010;
+  color: #fd9644;
+}
+.p3 {
+  background: #3d2e00;
+  color: #fed330;
+}
+.p4 {
+  background: #0d3320;
+  color: #26de81;
+}
+.p5 {
+  background: #0d2e30;
+  color: #2bcbba;
+}
 
 /* Severity */
-.sev-blocker  { background: #3d1219; color: #fc5c65; }
-.sev-critical { background: #3d2010; color: #fd9644; }
-.sev-major    { background: #3d2e00; color: #fed330; }
-.sev-normal   { background: #0d1f3c; color: #58a6ff; }
-.sev-minor    { background: #0d2e30; color: #2bcbba; }
-.sev-trivial  { background: #1c2128; color: #6b7280; }
+.sev-blocker {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.sev-critical {
+  background: #3d2010;
+  color: #fd9644;
+}
+.sev-major {
+  background: #3d2e00;
+  color: #fed330;
+}
+.sev-normal {
+  background: #0d1f3c;
+  color: #58a6ff;
+}
+.sev-minor {
+  background: #0d2e30;
+  color: #2bcbba;
+}
+.sev-trivial {
+  background: #1c2128;
+  color: #6b7280;
+}
 
 /* Status */
-.st-new      { background: #3d2e00; color: #fed330; }
-.st-assigned { background: #0d1f3c; color: #58a6ff; }
-.st-resolved { background: #0d3320; color: #26de81; }
-.st-closed   { background: #1c2128; color: #6b7280; }
+.st-new {
+  background: #3d2e00;
+  color: #fed330;
+}
+.st-assigned {
+  background: #0d1f3c;
+  color: #58a6ff;
+}
+.st-resolved {
+  background: #0d3320;
+  color: #26de81;
+}
+.st-closed {
+  background: #1c2128;
+  color: #6b7280;
+}
 
 /* Resolution */
-.res-fixed      { background: #0d3320; color: #26de81; }
-.res-duplicate  { background: #1e1035; color: #a78bfa; }
-.res-wontfix    { background: #1c2128; color: #6b7280; }
-.res-invalid    { background: #3d1219; color: #fc5c65; }
-.res-incomplete { background: #3d2e00; color: #fed330; }
+.res-fixed {
+  background: #0d3320;
+  color: #26de81;
+}
+.res-duplicate {
+  background: #1e1035;
+  color: #a78bfa;
+}
+.res-wontfix {
+  background: #1c2128;
+  color: #6b7280;
+}
+.res-invalid {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.res-incomplete {
+  background: #3d2e00;
+  color: #fed330;
+}
 
 /* Type */
-.type-defect      { background: #3d1219; color: #fc5c65; }
-.type-enhancement { background: #0d1f3c; color: #58a6ff; }
-.type-task        { background: #1e1035; color: #a78bfa; }
+.type-defect {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.type-enhancement {
+  background: #0d1f3c;
+  color: #58a6ff;
+}
+.type-task {
+  background: #1e1035;
+  color: #a78bfa;
+}
 
-.default { background: #21262d; color: #8b949e; }
+.default {
+  background: #21262d;
+  color: #8b949e;
+}
 
 .section-title {
   display: flex;

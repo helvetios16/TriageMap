@@ -12,7 +12,11 @@ const emit = defineEmits<{
 }>()
 
 const priorityClass: Record<string, string> = {
-  P1: 'p1', P2: 'p2', P3: 'p3', P4: 'p4', P5: 'p5',
+  P1: 'p1',
+  P2: 'p2',
+  P3: 'p3',
+  P4: 'p4',
+  P5: 'p5',
 }
 
 const severityClass: Record<string, string> = {
@@ -82,7 +86,11 @@ const resolutionClass: Record<string, string> = {
 
       <span class="label">Resolución</span>
       <span class="value">
-        <span v-if="bug.resolution" class="badge" :class="resolutionClass[bug.resolution] ?? 'default'">
+        <span
+          v-if="bug.resolution"
+          class="badge"
+          :class="resolutionClass[bug.resolution] ?? 'default'"
+        >
           {{ bug.resolution }}
         </span>
         <span v-else class="value-muted">—</span>
@@ -120,9 +128,14 @@ const resolutionClass: Record<string, string> = {
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
-.close-btn:hover { background: #21262d; color: #e2e8f0; }
+.close-btn:hover {
+  background: #21262d;
+  color: #e2e8f0;
+}
 
 .bug-id {
   font-size: 12px;
@@ -178,34 +191,97 @@ const resolutionClass: Record<string, string> = {
 }
 
 /* Priority */
-.p1 { background: #3d1219; color: #fc5c65; }
-.p2 { background: #3d2010; color: #fd9644; }
-.p3 { background: #3d2e00; color: #fed330; }
-.p4 { background: #0d3320; color: #26de81; }
-.p5 { background: #0d2e30; color: #2bcbba; }
+.p1 {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.p2 {
+  background: #3d2010;
+  color: #fd9644;
+}
+.p3 {
+  background: #3d2e00;
+  color: #fed330;
+}
+.p4 {
+  background: #0d3320;
+  color: #26de81;
+}
+.p5 {
+  background: #0d2e30;
+  color: #2bcbba;
+}
 
 /* Severity */
-.sev-blocker  { background: #3d1219; color: #fc5c65; }
-.sev-critical { background: #3d2010; color: #fd9644; }
-.sev-major    { background: #3d2e00; color: #fed330; }
-.sev-normal   { background: #0d1f3c; color: #58a6ff; }
-.sev-minor    { background: #0d2e30; color: #2bcbba; }
-.sev-trivial  { background: #1c2128; color: #6b7280; }
+.sev-blocker {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.sev-critical {
+  background: #3d2010;
+  color: #fd9644;
+}
+.sev-major {
+  background: #3d2e00;
+  color: #fed330;
+}
+.sev-normal {
+  background: #0d1f3c;
+  color: #58a6ff;
+}
+.sev-minor {
+  background: #0d2e30;
+  color: #2bcbba;
+}
+.sev-trivial {
+  background: #1c2128;
+  color: #6b7280;
+}
 
 /* Status */
-.st-new      { background: #3d2e00; color: #fed330; }
-.st-assigned { background: #0d1f3c; color: #58a6ff; }
-.st-resolved { background: #0d3320; color: #26de81; }
-.st-closed   { background: #1c2128; color: #6b7280; }
+.st-new {
+  background: #3d2e00;
+  color: #fed330;
+}
+.st-assigned {
+  background: #0d1f3c;
+  color: #58a6ff;
+}
+.st-resolved {
+  background: #0d3320;
+  color: #26de81;
+}
+.st-closed {
+  background: #1c2128;
+  color: #6b7280;
+}
 
 /* Resolution */
-.res-fixed      { background: #0d3320; color: #26de81; }
-.res-duplicate  { background: #1e1035; color: #a78bfa; }
-.res-wontfix    { background: #1c2128; color: #6b7280; }
-.res-invalid    { background: #3d1219; color: #fc5c65; }
-.res-incomplete { background: #3d2e00; color: #fed330; }
+.res-fixed {
+  background: #0d3320;
+  color: #26de81;
+}
+.res-duplicate {
+  background: #1e1035;
+  color: #a78bfa;
+}
+.res-wontfix {
+  background: #1c2128;
+  color: #6b7280;
+}
+.res-invalid {
+  background: #3d1219;
+  color: #fc5c65;
+}
+.res-incomplete {
+  background: #3d2e00;
+  color: #fed330;
+}
 
-.default { background: #21262d; color: #8b949e; }
+.default {
+  background: #21262d;
+  color: #8b949e;
+}
 
 .section-title {
   font-size: 12px;

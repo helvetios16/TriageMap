@@ -45,11 +45,51 @@ export interface WordCount {
   count: number
 }
 
+export interface TfidfTerm {
+  term: string
+  weight: number
+}
+
 export interface BugComment {
   id: number
   creator: string | null
   time: string | null
   text: string | null
+}
+
+export interface RecEvidence {
+  bug_id: number
+  summary: string
+  similarity: number
+  last_change_time: string | null
+}
+
+export interface RecommendedDev {
+  developer: string
+  score: number
+  raw_score: number
+  fixed_count: number
+  evidence: RecEvidence[]
+}
+
+export interface TriageRecommendation {
+  bug_id: number
+  considered: number
+  candidates: RecommendedDev[]
+}
+
+export interface ClusterPreview {
+  cluster_id: number
+  top_components: { name: string; count: number }[]
+  top_products: { name: string; count: number }[]
+  top_words: string[]
+}
+
+export interface SemanticPoints {
+  bug_id: number[]
+  x: number[]
+  y: number[]
+  cluster_id: number[]
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -60,8 +100,13 @@ async function get<T>(path: string): Promise<T> {
 
 export const api = {
   getClusters: () => get<ClusterSummary[]>('/graph/clusters'),
+  getPoints: () => get<SemanticPoints>('/graph/points'),
   getCluster: (id: number) => get<ClusterGraph>(`/graph/cluster/${id}`),
+  getClusterPreview: (id: number) => get<ClusterPreview>(`/graph/cluster/${id}/preview`),
+  getClusterWordcloud: (id: number) => get<WordCount[]>(`/graph/cluster/${id}/wordcloud`),
   getBug: (id: number) => get<BugNode>(`/report/${id}`),
   getWordcloud: (id: number) => get<WordCount[]>(`/wordcloud/${id}`),
+  getFeatures: (id: number) => get<TfidfTerm[]>(`/report/${id}/features`),
+  getRecommendations: (id: number) => get<TriageRecommendation>(`/report/${id}/recommend`),
   getComments: (id: number) => get<BugComment[]>(`/report/${id}/comments`),
 }
