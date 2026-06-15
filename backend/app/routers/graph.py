@@ -1,7 +1,7 @@
 import sqlite3
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from app.database import get_db
@@ -128,6 +128,25 @@ def get_cluster_wordcloud(cluster_id: int, db: DB):
         (cluster_id,)
     ).fetchall()
     return [{"word": r[0], "count": r[1]} for r in rows]
+
+
+@router.get("/cluster/{cluster_id}/dendrogram")
+def get_cluster_dendrogram(cluster_id: int, db: DB):
+    """Árbol de clustering jerárquico (Ward) de los bugs del cluster.
+    Devuelve el JSON pre-computado: {n_leaves, nodes:[{id,parent,height,count,bug_id?,summary?}]}.
+    Las hojas son bugs; el frontend reconstruye la jerarquía con d3.stratify()."""
+    try:
+        row = db.execute(
+            "SELECT tree_json FROM dendrograms WHERE cluster_id = ?", (cluster_id,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        raise HTTPException(
+            status_code=503,
+            detail="Dendrograms not computed yet. Run scripts/enrich_hierarchy.py.",
+        )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Dendrogram not found")
+    return Response(content=row["tree_json"], media_type="application/json")
 
 
 @router.get("/cluster/{cluster_id}", response_model=ClusterGraph)

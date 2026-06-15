@@ -10,6 +10,7 @@ import {
   type BugComment,
   type TriageRecommendation,
   type SemanticPoints,
+  type Dendrogram,
 } from '@/api'
 
 export type ViewMode = 'clusters' | 'cluster'
@@ -23,6 +24,8 @@ export const useGraphStore = defineStore('graph', () => {
   const features = ref<TfidfTerm[]>([])
   const recommendations = ref<TriageRecommendation | null>(null)
   const clusterWordcloud = ref<WordCount[]>([])
+  const dendrogram = ref<Dendrogram | null>(null)
+  const authorWordcloud = ref<WordCount[]>([])
   const comments = ref<BugComment[]>([])
   const hoveredWord = ref<{ word: string; color: string } | null>(null)
   const commentFilterWord = ref<string | null>(null)
@@ -43,8 +46,10 @@ export const useGraphStore = defineStore('graph', () => {
       viewMode.value = 'clusters'
       clusterGraph.value = null
       clusterWordcloud.value = []
+      dendrogram.value = null
       selectedBug.value = null
       wordcloud.value = []
+      authorWordcloud.value = []
       features.value = []
       recommendations.value = null
       selectedClusterId.value = null
@@ -69,8 +74,10 @@ export const useGraphStore = defineStore('graph', () => {
       viewMode.value = 'clusters'
       clusterGraph.value = null
       clusterWordcloud.value = []
+      dendrogram.value = null
       selectedBug.value = null
       wordcloud.value = []
+      authorWordcloud.value = []
       features.value = []
       recommendations.value = null
       selectedClusterId.value = null
@@ -87,12 +94,18 @@ export const useGraphStore = defineStore('graph', () => {
     searchQuery.value = ''
     try {
       selectedClusterId.value = id
-      const [graph, wc] = await Promise.all([api.getCluster(id), api.getClusterWordcloud(id)])
+      const [graph, wc, dendro] = await Promise.all([
+        api.getCluster(id),
+        api.getClusterWordcloud(id),
+        api.getDendrogram(id).catch(() => null),
+      ])
       clusterGraph.value = graph
       clusterWordcloud.value = wc
+      dendrogram.value = dendro
       viewMode.value = 'cluster'
       selectedBug.value = null
       wordcloud.value = []
+      authorWordcloud.value = []
       features.value = []
       recommendations.value = null
     } catch {
@@ -109,14 +122,16 @@ export const useGraphStore = defineStore('graph', () => {
     commentFilterWord.value = null
     hoveredKeyword.value = null
     try {
-      const [bug, wc, feats, recs] = await Promise.all([
+      const [bug, wc, authorWc, feats, recs] = await Promise.all([
         api.getBug(id),
         api.getWordcloud(id),
+        api.getAuthorWordcloud(id).catch(() => []),
         api.getFeatures(id),
         api.getRecommendations(id),
       ])
       selectedBug.value = bug
       wordcloud.value = wc
+      authorWordcloud.value = authorWc
       features.value = feats
       recommendations.value = recs
     } catch {
@@ -144,6 +159,7 @@ export const useGraphStore = defineStore('graph', () => {
   function clearSelectedBug() {
     selectedBug.value = null
     wordcloud.value = []
+    authorWordcloud.value = []
     features.value = []
     recommendations.value = null
     comments.value = []
@@ -160,6 +176,8 @@ export const useGraphStore = defineStore('graph', () => {
     features,
     recommendations,
     clusterWordcloud,
+    dendrogram,
+    authorWordcloud,
     comments,
     commentsLoading,
     hoveredWord,

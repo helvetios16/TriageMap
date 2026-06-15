@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { BugNode } from '@/api'
 import { useGraphStore } from '@/stores/graph'
 
-const props = defineProps<{ bug: BugNode; showComments: boolean }>()
+const props = defineProps<{ bug: BugNode; showComments: boolean; embedded?: boolean }>()
 const emit = defineEmits<{ close: []; toggleComments: [] }>()
 
 const store = useGraphStore()
@@ -70,7 +70,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 </script>
 
 <template>
-  <div class="card">
+  <div class="card" :class="{ embedded }">
     <!-- Header -->
     <div class="card-header">
       <div class="header-left">
@@ -237,6 +237,17 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   padding: 16px;
   z-index: 50;
   font-family: Inter, system-ui, sans-serif;
+}
+
+/* Modo embebido: dentro del inspector central, sin posición fija */
+.card.embedded {
+  position: static;
+  width: 100%;
+  max-height: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .card-header {

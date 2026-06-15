@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import type { TriageRecommendation } from '@/api'
 
-const props = defineProps<{ recommendation: TriageRecommendation | null }>()
+const props = defineProps<{ recommendation: TriageRecommendation | null; embedded?: boolean }>()
 const emit = defineEmits<{ close: []; selectBug: [id: number] }>()
 
 const expanded = ref<string | null>(null)
@@ -64,7 +64,7 @@ const llm = computed(() => {
 </script>
 
 <template>
-  <div class="card">
+  <div class="card" :class="{ embedded }">
     <!-- Header -->
     <div class="card-header">
       <div class="title">
@@ -189,6 +189,20 @@ const llm = computed(() => {
   padding: 16px;
   z-index: 45;
   font-family: Inter, system-ui, sans-serif;
+}
+
+/* Modo embebido: dentro del inspector central */
+.card.embedded {
+  position: static;
+  width: 100%;
+  max-height: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+.card.embedded .close-btn {
+  display: none;
 }
 
 .card-header {

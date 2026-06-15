@@ -10,6 +10,7 @@ dependencies = [
     "pandas>=3.0.3",
     "pyarrow>=24.0.0",
     "scikit-learn>=1.8.0",
+    "scipy>=1.17.1",
     "umap-learn>=0.5.12",
     "uvicorn>=0.47.0",
 ]

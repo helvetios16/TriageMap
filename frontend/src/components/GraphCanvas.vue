@@ -19,6 +19,7 @@ const emit = defineEmits<{
 const container = ref<HTMLElement>()
 const hoveredNode = ref<string | null>(null)
 let renderer: Sigma | null = null
+let resizeObserver: ResizeObserver | null = null
 
 function initSigma() {
   if (!container.value) return
@@ -106,6 +107,13 @@ function initSigma() {
           res.label = null // Hide labels for unconnected nodes
         }
       }
+      // Resaltado cruzado: el bug seleccionado (en el árbol o aquí) siempre destaca
+      if (store.selectedBug && node === String(store.selectedBug.bug_id)) {
+        res.size = (data.size || 4) * 2.8
+        res.highlighted = true
+        res.color = '#ffffff'
+        res.zIndex = 30
+      }
       return res
     },
     edgeReducer: (edge, data) => {
@@ -142,8 +150,18 @@ function initSigma() {
   })
 }
 
-onMounted(() => initSigma())
+onMounted(() => {
+  initSigma()
+  // El canvas cambia de ancho al abrir el inspector / ocultar el árbol → reproyectar
+  resizeObserver = new ResizeObserver(() => {
+    renderer?.resize()
+    renderer?.refresh()
+  })
+  if (container.value) resizeObserver.observe(container.value)
+})
 onUnmounted(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
   renderer?.kill()
   renderer = null
 })
@@ -160,6 +178,12 @@ watch(
 )
 watch(
   () => store.searchQuery,
+  () => {
+    renderer?.refresh()
+  },
+)
+watch(
+  () => store.selectedBug?.bug_id,
   () => {
     renderer?.refresh()
   },

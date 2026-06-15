@@ -92,6 +92,23 @@ export interface SemanticPoints {
   cluster_id: number[]
 }
 
+// Flat node list of a per-cluster hierarchical clustering (Ward).
+// Leaves carry bug_id/summary; internal nodes carry merge height/count.
+// Rebuild the tree in the client with d3.stratify().
+export interface DendroFlatNode {
+  id: number
+  parent: number | null
+  height: number
+  count: number
+  bug_id?: number
+  summary?: string
+}
+
+export interface Dendrogram {
+  n_leaves: number
+  nodes: DendroFlatNode[]
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch('/api' + path)
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`)
@@ -106,6 +123,8 @@ export const api = {
   getClusterWordcloud: (id: number) => get<WordCount[]>(`/graph/cluster/${id}/wordcloud`),
   getBug: (id: number) => get<BugNode>(`/report/${id}`),
   getWordcloud: (id: number) => get<WordCount[]>(`/wordcloud/${id}`),
+  getAuthorWordcloud: (id: number) => get<WordCount[]>(`/wordcloud/author/${id}`),
+  getDendrogram: (id: number) => get<Dendrogram>(`/graph/cluster/${id}/dendrogram`),
   getFeatures: (id: number) => get<TfidfTerm[]>(`/report/${id}/features`),
   getRecommendations: (id: number) => get<TriageRecommendation>(`/report/${id}/recommend`),
   getComments: (id: number) => get<BugComment[]>(`/report/${id}/comments`),
