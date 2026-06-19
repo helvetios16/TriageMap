@@ -15,8 +15,10 @@ const router = useRouter()
 const sigmaGraph = ref(new Graph({ type: 'undirected', multi: false }))
 const dendroOpen = ref(true)
 
-// Grafo del cluster SIN aristas: la cercanía (x,y del embedding) codifica la
-// relación; el linking se hace contra el dendrograma vía store.selectedBug.
+// Grafo del cluster: las coords (x,y) vienen del LAYOUT LOCAL force-directed del
+// backend (spring sobre kNN MiniLM), que vive en el mismo espacio que el árbol →
+// los bugs cercanos en el dendrograma quedan cercanos aquí. El linking se resalta
+// contra el dendrograma vía store.selectedBug / treeNeighbors.
 function buildBugGraph(): Graph {
   const g = new Graph({ type: 'undirected', multi: false })
   if (!store.clusterGraph) return g

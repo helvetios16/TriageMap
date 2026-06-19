@@ -40,7 +40,7 @@ const llm = computed(() => {
   const reasons: string[] = []
 
   reasons.push(
-    `Resolvió ${top.fixed_count} bug${top.fixed_count === 1 ? '' : 's'} similar${top.fixed_count === 1 ? '' : 'es'} ya marcados FIXED` +
+    `Resolvió ${top.fixed_count} bug${top.fixed_count === 1 ? '' : 's'} similar${top.fixed_count === 1 ? '' : 'es'} ya resueltos` +
       (best ? `, el más cercano #${best.bug_id} (similitud ${best.similarity.toFixed(2)})` : '') +
       '.',
   )
@@ -90,7 +90,7 @@ const llm = computed(() => {
 
     <p class="subtitle">
       Triaje explicable · ranking a partir de <strong>{{ considered }}</strong> bugs similares ya
-      resueltos (FIXED), ponderado por similitud y recencia.
+      resueltos, ponderado por similitud y recencia.
     </p>
 
     <!-- Resumen del LLM (simulado) -->
@@ -165,7 +165,7 @@ const llm = computed(() => {
     </div>
 
     <div v-else class="empty">
-      Sin bugs similares resueltos (FIXED) con responsable — no hay evidencia suficiente para
+      Sin bugs similares resueltos con responsable — no hay evidencia suficiente para
       recomendar.
     </div>
   </div>
