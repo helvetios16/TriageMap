@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import bugs, graph, wordcloud
+from app.routers import bugs, graph, topics, wordcloud
 
 
 @asynccontextmanager
@@ -23,3 +23,4 @@ app.add_middleware(
 app.include_router(graph.router)
 app.include_router(bugs.router)
 app.include_router(wordcloud.router)
+app.include_router(topics.router)
