@@ -11,7 +11,7 @@ const props = defineProps<{
 }>()
 
 // ── Layout constants ────────────────────────────────────────────────────────
-const ROW_H = 18
+const ROW_H = 21
 const PAD_L = 10 // izquierda (raíz)
 const PAD_R = 170 // derecha (hojas + etiquetas)
 const WIDTH = 640 // viewBox width; el SVG escala al ancho del panel
@@ -230,10 +230,31 @@ watch(selectedBugId, async (bid) => {
   scrollEl.value?.querySelector('.selected')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 })
 
-function leafColor(): string {
-  const id = props.clusterId ?? 0
-  return `hsl(${(id * 137.508) % 360}, 75%, 68%)`
+// Color de hoja por SEVERIDAD del bug (más informativo que un color plano).
+const SEV_COLORS: Record<string, string> = {
+  S1: '#f87171', S2: '#fb923c', S3: '#fbbf24', S4: '#34d399',
+  CRITICAL: '#f87171', MAJOR: '#fb923c', NORMAL: '#fbbf24', MINOR: '#34d399',
 }
+const SEV_FALLBACK = '#7c93ff'
+
+const sevByBug = computed(() => {
+  const m = new Map<number, string>()
+  for (const n of store.clusterGraph?.nodes ?? []) {
+    m.set(n.bug_id, (n.severity || '').toUpperCase())
+  }
+  return m
+})
+
+function leafColorFor(bug?: number): string {
+  if (bug == null) return SEV_FALLBACK
+  return SEV_COLORS[sevByBug.value.get(bug) ?? ''] ?? SEV_FALLBACK
+}
+
+const severityLegend = computed(() => {
+  const present = new Set<string>()
+  for (const s of sevByBug.value.values()) if (s in SEV_COLORS) present.add(s)
+  return [...present].sort().map((s) => ({ sev: s, color: SEV_COLORS[s] }))
+})
 
 function onLeafClick(n: RNode) {
   if (n.leaf && n.bug_id != null) store.selectBug(n.bug_id)
@@ -245,6 +266,11 @@ function onLeafClick(n: RNode) {
     <div class="dendro-head">
       <span class="dendro-title">Clustering jerárquico</span>
       <span class="dendro-sub">{{ tree.n_leaves.toLocaleString() }} bugs · click para expandir</span>
+      <div v-if="severityLegend.length" class="sev-legend">
+        <span v-for="s in severityLegend" :key="s.sev" class="sev-item">
+          <span class="sev-dot" :style="{ background: s.color }" />{{ s.sev }}
+        </span>
+      </div>
     </div>
     <div ref="scrollEl" class="dendro-scroll">
       <svg
@@ -257,7 +283,7 @@ function onLeafClick(n: RNode) {
         <path
           v-for="(l, i) in layout.links"
           :key="'l' + i"
-          :d="`M${l.px},${l.py} L${l.px},${l.cy} L${l.cx},${l.cy}`"
+          :d="`M${l.px},${l.py} C${(l.px + l.cx) / 2},${l.py} ${(l.px + l.cx) / 2},${l.cy} ${l.cx},${l.cy}`"
           class="link"
         />
         <!-- nodes -->
@@ -279,7 +305,7 @@ function onLeafClick(n: RNode) {
           </template>
           <!-- leaf (bug) -->
           <template v-else-if="n.leaf">
-            <circle r="3.5" :style="{ fill: leafColor() }" class="leaf-dot" />
+            <circle r="3.5" :style="{ fill: leafColorFor(n.bug_id) }" class="leaf-dot" />
             <text x="8" y="3.5" class="leaf-label">
               #{{ n.bug_id }} · {{ (n.summary || '').slice(0, 28) }}
             </text>
@@ -325,10 +351,28 @@ function onLeafClick(n: RNode) {
   flex: 1;
   padding: 8px 0;
 }
+.sev-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+.sev-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  color: #8b949e;
+}
+.sev-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
 .link {
   fill: none;
-  stroke: rgba(150, 160, 255, 0.28);
-  stroke-width: 1;
+  stroke: rgba(150, 165, 255, 0.4);
+  stroke-width: 1.2;
 }
 g {
   cursor: pointer;

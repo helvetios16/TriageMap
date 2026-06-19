@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router'
 import Graph from 'graphology'
 import { useGraphStore } from '@/stores/graph'
 import GraphCanvas from '@/components/GraphCanvas.vue'
+import ClusterTreePanel from '@/components/ClusterTreePanel.vue'
 import { clusterColor, clusterRgba } from '@/utils/colors'
+import { api, type ClusterTerm, type ClusterDeveloper } from '@/api'
 
 const store = useGraphStore()
 const router = useRouter()
@@ -40,22 +42,47 @@ function handleNodeClick(key: string) {
   router.push(`/cluster/${cid}`)
 }
 
+function onTreeSelect(clusterId: number) {
+  store.focusCluster(clusterId)
+}
+
 const hoveredClusterPreview = ref<any | null>(null)
+const hoverTerms = ref<ClusterTerm[]>([])
+const hoverDevs = ref<ClusterDeveloper[]>([])
+const showTree = ref(false)
 let hoverTimeout: any = null
+
+watch(showTree, (open) => {
+  if (!open) store.clearClusterFocus()
+})
+
+function clearHover() {
+  hoveredClusterPreview.value = null
+  hoverTerms.value = []
+  hoverDevs.value = []
+}
 
 function handleNodeHover(key: string | null) {
   if (hoverTimeout) clearTimeout(hoverTimeout)
   if (!key) {
-    hoveredClusterPreview.value = null
+    clearHover()
     return
   }
   const cid = sigmaGraph.value.getNodeAttribute(key, 'cluster_id') as number
   hoverTimeout = setTimeout(async () => {
-    try {
-      hoveredClusterPreview.value = await store.loadClusterPreview(Number(cid))
-    } catch {
-      hoveredClusterPreview.value = null
+    const id = Number(cid)
+    const [prev, terms, devs] = await Promise.allSettled([
+      store.loadClusterPreview(id),
+      api.getClusterTerms(id),
+      api.getClusterDevelopers(id),
+    ])
+    if (prev.status !== 'fulfilled') {
+      clearHover()
+      return
     }
+    hoveredClusterPreview.value = prev.value
+    hoverTerms.value = terms.status === 'fulfilled' ? terms.value : []
+    hoverDevs.value = devs.status === 'fulfilled' ? devs.value : []
   }, 150)
 }
 
@@ -77,6 +104,15 @@ onMounted(async () => {
         <span class="crumb crumb-current">Mapa semántico</span>
       </div>
 
+      <button
+        class="tree-toggle"
+        :class="{ active: showTree }"
+        style="background:#1b2030;color:#cdd3e0;border:1px solid #2c3343;border-radius:6px;padding:5px 12px;cursor:pointer;font-size:12px;margin-left:8px"
+        @click="showTree = !showTree"
+      >
+        {{ showTree ? '✕ Árbol de clusters' : '⌗ Árbol de clusters' }}
+      </button>
+
       <div class="meta">
         <template v-if="store.points">
           <span class="stat-pill">{{ store.clusters.length }} clusters</span>
@@ -96,8 +132,15 @@ onMounted(async () => {
         class="canvas-area"
         @click-node="handleNodeClick"
         @hover-node="handleNodeHover"
+        @click-stage="store.clearClusterFocus()"
       />
     </div>
+
+    <Transition name="tree-slide">
+      <aside v-if="showTree" class="cluster-tree">
+        <ClusterTreePanel @select="onTreeSelect" />
+      </aside>
+    </Transition>
 
     <Transition name="panel">
       <div
@@ -123,22 +166,27 @@ onMounted(async () => {
         </div>
         <div class="divider" />
         <div class="preview-section">
-          <h4>Conceptos Clave</h4>
+          <h4>Términos distintivos · c-TF-IDF</h4>
           <div class="preview-words">
-            <span v-for="word in hoveredClusterPreview.top_words" :key="word" class="word-capsule">
-              {{ word }}
+            <span
+              v-for="t in (hoverTerms.length ? hoverTerms.slice(0, 10) : hoveredClusterPreview.top_words.map((w: string) => ({ word: w })))"
+              :key="t.word"
+              class="word-capsule"
+            >
+              {{ t.word }}
             </span>
           </div>
         </div>
         <div class="divider" />
         <div class="preview-section">
-          <h4>Productos Más Afectados</h4>
-          <div class="preview-list">
-            <div v-for="p in hoveredClusterPreview.top_products" :key="p.name" class="preview-item">
-              <span class="item-name">{{ p.name }}</span>
-              <span class="item-count">{{ p.count }}</span>
+          <h4>Resuelto por · capacidad</h4>
+          <div v-if="hoverDevs.length" class="preview-list">
+            <div v-for="d in hoverDevs.slice(0, 5)" :key="d.developer" class="preview-item">
+              <span class="item-name">{{ d.developer.split('@')[0] }}</span>
+              <span class="item-count">{{ d.fixed_count }}</span>
             </div>
           </div>
+          <div v-else style="color:#6b7280;font-size:12px">sin bugs resueltos registrados</div>
         </div>
       </div>
     </Transition>
@@ -159,6 +207,31 @@ onMounted(async () => {
   background: #0d1117;
   color: #e2e8f0;
   font-family: Inter, system-ui, sans-serif;
+  position: relative;
+}
+.cluster-tree {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  bottom: 0;
+  width: 400px;
+  z-index: 20;
+  border-left: 1px solid #21262d;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.tree-slide-enter-active,
+.tree-slide-leave-active {
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+.tree-slide-enter-from,
+.tree-slide-leave-to {
+  transform: translateX(20px);
+  opacity: 0;
+}
+.tree-toggle.active {
+  border-color: #6366f1 !important;
+  color: #c7ccff !important;
 }
 .topbar {
   display: flex;

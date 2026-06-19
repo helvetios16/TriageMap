@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import {
   api,
@@ -36,6 +36,14 @@ export const useGraphStore = defineStore('graph', () => {
   const selectedClusterId = ref<number | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+
+  // Enfoque/realce en el mapa de clusters + señal de cámara para sigma
+  const highlightedClusters = ref<Set<number>>(new Set())
+  const primaryCluster = ref<number | null>(null)
+  const focusSignal = ref<{ key: string; ratio: number; nonce: number } | null>(null)
+  let focusNonce = 0
+  // Grupo (hover de una rama interna del árbol): clusters hijos resaltados juntos
+  const groupClusters = ref<Set<number>>(new Set())
 
   async function loadClusters() {
     loading.value = true
@@ -96,7 +104,12 @@ export const useGraphStore = defineStore('graph', () => {
       selectedClusterId.value = id
       const [graph, wc, dendro] = await Promise.all([
         api.getCluster(id),
-        api.getClusterWordcloud(id),
+        // Nube del cluster por c-TF-IDF (términos distintivos); si no hay tablas v2,
+        // cae a la nube de frecuencia cruda.
+        api
+          .getClusterTerms(id)
+          .then((ts) => ts.map((t) => ({ word: t.word, count: t.weight })))
+          .catch(() => api.getClusterWordcloud(id)),
         api.getDendrogram(id).catch(() => null),
       ])
       clusterGraph.value = graph
@@ -156,6 +169,93 @@ export const useGraphStore = defineStore('graph', () => {
     return await api.getClusterPreview(id)
   }
 
+  function requestFocus(nodeKey: string, ratio = 0.18) {
+    focusSignal.value = { key: nodeKey, ratio, nonce: ++focusNonce }
+  }
+
+  // Árbol de clusters: enfocar un cluster en el mapa (acercar cámara + resaltar
+  // ese cluster y sus vecinos más cercanos por centroide, atenuando el resto).
+  function focusCluster(id: number) {
+    const target = clusters.value.find((c) => c.cluster_id === id)
+    if (!target) return
+    const near = [...clusters.value]
+      .map((c) => ({ id: c.cluster_id, d: (c.x - target.x) ** 2 + (c.y - target.y) ** 2 }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 7)
+      .map((c) => c.id)
+    primaryCluster.value = id
+    highlightedClusters.value = new Set(near)
+    // nodo representativo: bug del cluster más cercano a su centroide
+    const p = points.value
+    let rep: string | null = null
+    let best = Infinity
+    if (p) {
+      for (let i = 0; i < p.bug_id.length; i++) {
+        if (p.cluster_id[i] !== id) continue
+        const d = ((p.x[i] ?? 0) - target.x) ** 2 + ((p.y[i] ?? 0) - target.y) ** 2
+        if (d < best) {
+          best = d
+          rep = String(p.bug_id[i])
+        }
+      }
+    }
+    if (rep) requestFocus(rep, 0.18)
+  }
+
+  function clearClusterFocus() {
+    primaryCluster.value = null
+    highlightedClusters.value = new Set()
+  }
+
+  function setGroup(ids: number[]) {
+    groupClusters.value = new Set(ids)
+  }
+  function clearGroup() {
+    groupClusters.value = new Set()
+  }
+
+  // Vecinos del bug seleccionado SEGÚN EL ÁRBOL (dendrograma): las K hojas con
+  // menor distancia cofenética (las que se fusionan con él a menor altura).
+  const TREE_NEIGHBORS_K = 10
+  const treeNeighbors = computed<Set<number>>(() => {
+    const dendro = dendrogram.value
+    const bug = selectedBug.value
+    if (!dendro || !bug) return new Set()
+    const parent = new Map<number, number | null>()
+    const height = new Map<number, number>()
+    const leafByBug = new Map<number, number>()
+    for (const n of dendro.nodes) {
+      parent.set(n.id, n.parent)
+      height.set(n.id, n.height)
+      if (n.bug_id != null) leafByBug.set(n.bug_id, n.id)
+    }
+    const selfLeaf = leafByBug.get(bug.bug_id)
+    if (selfLeaf == null) return new Set()
+    // ancestros del bug seleccionado con su altura
+    const ancSelf = new Map<number, number>()
+    let cur: number | null | undefined = selfLeaf
+    while (cur != null) {
+      ancSelf.set(cur, height.get(cur) ?? 0)
+      cur = parent.get(cur)
+    }
+    // cofenética = altura del ancestro común más bajo (LCA)
+    const dists: { bug: number; d: number }[] = []
+    for (const [bugId, leaf] of leafByBug) {
+      if (bugId === bug.bug_id) continue
+      let c: number | null | undefined = leaf
+      while (c != null) {
+        const h = ancSelf.get(c)
+        if (h !== undefined) {
+          dists.push({ bug: bugId, d: h })
+          break
+        }
+        c = parent.get(c)
+      }
+    }
+    dists.sort((a, b) => a.d - b.d)
+    return new Set(dists.slice(0, TREE_NEIGHBORS_K).map((x) => x.bug))
+  })
+
   function clearSelectedBug() {
     selectedBug.value = null
     wordcloud.value = []
@@ -188,6 +288,13 @@ export const useGraphStore = defineStore('graph', () => {
     selectedClusterId,
     loading,
     error,
+    highlightedClusters,
+    primaryCluster,
+    focusSignal,
+    groupClusters,
+    setGroup,
+    clearGroup,
+    treeNeighbors,
     loadClusters,
     loadPoints,
     loadCluster,
@@ -195,5 +302,8 @@ export const useGraphStore = defineStore('graph', () => {
     loadComments,
     clearSelectedBug,
     loadClusterPreview,
+    focusCluster,
+    clearClusterFocus,
+    requestFocus,
   }
 })

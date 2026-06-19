@@ -109,6 +109,33 @@ export interface Dendrogram {
   nodes: DendroFlatNode[]
 }
 
+// ---- v2: tópicos semánticos, c-TF-IDF y perfiles de capacidad ----
+export interface TopicNode {
+  id: number
+  parent: number | null
+  height: number
+  count: number
+  cluster_id: number | null
+  label: string | null
+}
+
+export interface ClusterTerm {
+  word: string
+  weight: number
+}
+
+export interface ClusterDeveloper {
+  developer: string
+  fixed_count: number
+}
+
+export interface UserProfile {
+  user: string
+  n_resolved: number
+  top_topics: Record<string, number>
+  top_components: Record<string, number>
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch('/api' + path)
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`)
@@ -128,4 +155,11 @@ export const api = {
   getFeatures: (id: number) => get<TfidfTerm[]>(`/report/${id}/features`),
   getRecommendations: (id: number) => get<TriageRecommendation>(`/report/${id}/recommend`),
   getComments: (id: number) => get<BugComment[]>(`/report/${id}/comments`),
+  // v2
+  getTopicTree: () => get<TopicNode[]>('/topics/tree'),
+  getClusterTerms: (id: number) => get<ClusterTerm[]>(`/topics/cluster/${id}/terms`),
+  getAggregatedTerms: (ids: number[]) =>
+    get<ClusterTerm[]>(`/topics/terms-agg?clusters=${ids.join(',')}`),
+  getClusterDevelopers: (id: number) => get<ClusterDeveloper[]>(`/topics/cluster/${id}/developers`),
+  getDevelopers: (limit = 50) => get<UserProfile[]>(`/topics/developers?limit=${limit}`),
 }
