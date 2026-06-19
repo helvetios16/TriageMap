@@ -97,13 +97,19 @@ def get_terms_aggregated(db: DB, clusters: str = ""):
 
 @router.get("/cluster/{cluster_id}/developers", response_model=list[ClusterDeveloper])
 def get_cluster_developers(cluster_id: int, db: DB, limit: int = 10):
-    """Desarrolladores que RESOLVIERON (FIXED) bugs de este cluster, por nº de fixes.
-    Responde la pregunta '¿quién sabe de este tema?'."""
+    """Desarrolladores que RESOLVIERON bugs de este cluster, por nº de fixes.
+    Responde la pregunta '¿quién sabe de este tema?'.
+    Bugzilla: exige resolution=FIXED. OpenJ9 (sin columna resolution, todo NULL):
+    cuenta cualquier owner del cluster, pues el split ya son issues resueltas."""
+    has_res = db.execute(
+        "SELECT 1 FROM bugs WHERE resolution IS NOT NULL AND TRIM(resolution) != '' LIMIT 1"
+    ).fetchone() is not None
+    res_filter = "UPPER(COALESCE(resolution,'')) = 'FIXED' AND " if has_res else ""
     rows = db.execute(
-        "SELECT assigned_to AS developer, COUNT(*) AS fixed_count FROM bugs "
-        "WHERE cluster_id = ? AND UPPER(COALESCE(resolution,'')) = 'FIXED' "
-        "AND assigned_to IS NOT NULL AND TRIM(assigned_to) NOT IN ('nobody@mozilla.org','nobody','') "
-        "GROUP BY assigned_to ORDER BY fixed_count DESC LIMIT ?",
+        f"SELECT assigned_to AS developer, COUNT(*) AS fixed_count FROM bugs "
+        f"WHERE cluster_id = ? AND {res_filter}"
+        f"assigned_to IS NOT NULL AND TRIM(assigned_to) NOT IN ('nobody@mozilla.org','nobody','') "
+        f"GROUP BY assigned_to ORDER BY fixed_count DESC LIMIT ?",
         (cluster_id, limit),
     ).fetchall()
     return [dict(r) for r in rows]

@@ -151,9 +151,19 @@ def get_cluster_dendrogram(cluster_id: int, db: DB):
 
 @router.get("/cluster/{cluster_id}", response_model=ClusterGraph)
 def get_cluster(cluster_id: int, db: DB):
+    # Si hay layout local por cluster (force-directed sobre kNN MiniLM, consistente
+    # con el dendrograma), se usa en vez de las coords UMAP globales para la vista
+    # de cluster → los bugs cercanos en el árbol quedan cercanos en el grafo.
+    has_local = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_coords'"
+    ).fetchone() is not None
+    xy = ("COALESCE(lc.lx, b.x) AS x, COALESCE(lc.ly, b.y) AS y"
+          if has_local else "b.x AS x, b.y AS y")
+    join = "LEFT JOIN local_coords lc ON lc.bug_id = b.bug_id" if has_local else ""
     rows = db.execute(
-        "SELECT bug_id, summary, product, component, priority, severity, status, resolution, cluster_id, x, y, keywords "
-        "FROM bugs WHERE cluster_id = ?",
+        f"SELECT b.bug_id, b.summary, b.product, b.component, b.priority, b.severity, "
+        f"b.status, b.resolution, b.cluster_id, {xy}, b.keywords "
+        f"FROM bugs b {join} WHERE b.cluster_id = ?",
         (cluster_id,),
     ).fetchall()
 

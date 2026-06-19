@@ -26,6 +26,12 @@ def _parse_day(s: str | None) -> datetime | None:
         return None
 
 
+def _has_table(db: sqlite3.Connection, name: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
+
+
 class BugDetail(BaseModel):
     bug_id: int
     summary: str
@@ -106,6 +112,9 @@ def get_bug(bug_id: int, db: DB):
 
 @router.get("/{bug_id}/comments", response_model=list[BugComment])
 def get_comments(bug_id: int, db: DB):
+    # Datasets sin tabla de comentarios (p. ej. OpenJ9, solo título+cuerpo) → lista vacía
+    if not _has_table(db, "comments"):
+        return []
     rows = db.execute(
         "SELECT id, creator, time, text FROM comments WHERE bug_id = ? ORDER BY time ASC",
         (bug_id,),
@@ -116,11 +125,21 @@ def get_comments(bug_id: int, db: DB):
 @router.get("/{bug_id}/features", response_model=list[TfidfTerm])
 def get_features(bug_id: int, db: DB):
     """Términos TF-IDF más fuertes del bug — representación legible del vector de características."""
-    rows = db.execute(
-        "SELECT term, weight FROM tfidf_terms WHERE bug_id = ? ORDER BY weight DESC",
-        (bug_id,),
-    ).fetchall()
-    return [dict(r) for r in rows]
+    if _has_table(db, "tfidf_terms"):
+        rows = db.execute(
+            "SELECT term, weight FROM tfidf_terms WHERE bug_id = ? ORDER BY weight DESC",
+            (bug_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    # Fallback (OpenJ9): no hay tfidf_terms; usa los conteos de palabras del bug como peso
+    if _has_table(db, "wordcounts"):
+        rows = db.execute(
+            "SELECT word AS term, count AS weight FROM wordcounts WHERE bug_id = ? "
+            "ORDER BY count DESC LIMIT 30",
+            (bug_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    return []
 
 
 @router.get("/{bug_id}/recommend", response_model=TriageRecommendation)
@@ -150,10 +169,12 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
         ids,
     ).fetchall()
 
-    # Solo bugs FIXED con un assignee real
+    # Bugzilla: solo FIXED. OpenJ9 (sin columna resolution, todo NULL): cualquier
+    # vecino con owner cuenta, pues el split ya son issues resueltas y owner=resolutor.
+    has_resolution = any((b["resolution"] or "").strip() for b in bugs)
     supporting = []
     for b in bugs:
-        if (b["resolution"] or "").upper() != "FIXED":
+        if has_resolution and (b["resolution"] or "").upper() != "FIXED":
             continue
         dev = (b["assigned_to"] or "").strip()
         if not dev or dev.lower() in NOBODY:

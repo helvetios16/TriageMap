@@ -36,13 +36,13 @@ def log(m):
     print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
 
 
-def load(db_path):
+def load(db_path, vectors_prefix="minilm"):
     con = sqlite3.connect(db_path)
     bugs = pd.read_sql_query(
         "SELECT bug_id, cluster_id, component, resolution, assigned_to, summary, description "
         "FROM bugs", con)
-    ids = np.load(DATA / "minilm_vectors_bug_ids.npy")
-    vecs = np.load(DATA / "minilm_vectors.npy")
+    ids = np.load(DATA / f"{vectors_prefix}_vectors_bug_ids.npy")
+    vecs = np.load(DATA / f"{vectors_prefix}_vectors.npy")
     pos = {int(b): i for i, b in enumerate(ids)}
     keep = bugs["bug_id"].map(lambda b: pos.get(int(b)))
     bugs = bugs[keep.notna()].reset_index(drop=True)
@@ -60,16 +60,25 @@ def cluster_centroids(bugs, V):
     return cids, normalize(np.array(cents)), sizes
 
 
-def ctfidf_terms(bugs):
+def ctfidf_terms(bugs, clean="mozilla"):
     """c-TF-IDF: TF-IDF sobre 'documentos-cluster' (la concat. limpia de sus bugs)."""
     bugs = bugs.copy()
-    bugs["clean"] = [
-        f"{clean_new(s)} {clean_new(d, aggressive=True)}"
-        for s, d in zip(bugs["summary"], bugs["description"].fillna(""))
-    ]
+    if clean == "openj9":
+        from text_clean import clean_join, STOP
+        bugs["clean"] = [
+            f"{clean_join(s)} {clean_join(d)}"
+            for s, d in zip(bugs["summary"], bugs["description"].fillna(""))
+        ]
+        stop = list(STOP)
+    else:
+        bugs["clean"] = [
+            f"{clean_new(s)} {clean_new(d, aggressive=True)}"
+            for s, d in zip(bugs["summary"], bugs["description"].fillna(""))
+        ]
+        stop = list(NEW_STOP)
     docs = bugs.groupby("cluster_id")["clean"].apply(lambda x: " ".join(x))
     cids = docs.index.to_numpy()
-    vec = TfidfVectorizer(stop_words=list(NEW_STOP), min_df=1, sublinear_tf=True)
+    vec = TfidfVectorizer(stop_words=stop, min_df=1, sublinear_tf=True)
     X = vec.fit_transform(docs.to_numpy())
     vocab = np.array(vec.get_feature_names_out())
     terms = {}
@@ -102,12 +111,18 @@ def build_topic_tree(cids, centroids, sizes, labels):
     return nodes
 
 
-def user_profiles(bugs):
+def user_profiles(bugs, resolved_mode="fixed"):
     b = bugs.copy()
     b["assigned_to"] = b["assigned_to"].astype("string").str.strip()
-    res = b["resolution"].astype("string").str.upper()
-    ok = ((res == "FIXED") & b["assigned_to"].notna()
-          & ~b["assigned_to"].isin({"nobody@mozilla.org", "nobody", ""})).fillna(False)
+    has_dev = (b["assigned_to"].notna()
+               & ~b["assigned_to"].isin({"nobody@mozilla.org", "nobody", ""}))
+    if resolved_mode == "any":
+        # OpenJ9: el split de entrenamiento ya son issues resueltas y la etiqueta
+        # `owner` (assigned_to) es quien las resolvió; no hay columna `resolution`.
+        ok = has_dev.fillna(False)
+    else:
+        res = b["resolution"].astype("string").str.upper()
+        ok = ((res == "FIXED") & has_dev).fillna(False)
     rb = b[ok.to_numpy()]
     out = []
     for dev, g in rb.groupby("assigned_to"):
@@ -197,12 +212,19 @@ def write(con, tree, terms, profiles):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="db/bugsrepo_sample.db")
+    ap.add_argument("--vectors-prefix", default="minilm",
+                    help="prefijo de los .npy (def: minilm; openj9: openj9_minilm)")
+    ap.add_argument("--resolved-mode", choices=["fixed", "any"], default="fixed",
+                    help="qué cuenta como bug resuelto para perfiles (def: fixed; openj9: any)")
+    ap.add_argument("--clean", choices=["mozilla", "openj9"], default="mozilla",
+                    help="limpieza de términos c-TF-IDF (openj9: stopwords dominio + stack traces)")
     a = ap.parse_args()
-    con, bugs, V = load(ROOT / a.db if not Path(a.db).is_absolute() else a.db)
+    con, bugs, V = load(ROOT / a.db if not Path(a.db).is_absolute() else a.db,
+                        vectors_prefix=a.vectors_prefix)
     log(f"{len(bugs):,} bugs, {bugs['cluster_id'].nunique()} clusters")
 
     log("c-TF-IDF por cluster...")
-    terms = ctfidf_terms(bugs)
+    terms = ctfidf_terms(bugs, clean=a.clean)
     labels = {c: (lst[0][0] if lst else "") for c, lst in terms.items()}
 
     log("Árbol de tópicos (Ward sobre centroides)...")
@@ -210,7 +232,7 @@ def main():
     tree = build_topic_tree(cids, cents, sizes, labels)
 
     log("Perfiles de usuario (bugs resueltos)...")
-    profiles = user_profiles(bugs)
+    profiles = user_profiles(bugs, resolved_mode=a.resolved_mode)
 
     log("Dendrogramas intra-cluster con MiniLM (consistentes con el grafo)…")
     build_dendrograms(con, bugs, V)
