@@ -46,16 +46,41 @@ ni `torch` en runtime (aparecen como `null` en `env-lock.json`). Re-encodearlos
 desde cero requiere esas librerías (dependencias opcionales del proyecto) y el
 pipeline `scripts/precompute_openj9.py`.
 
-## Estado y siguientes fases
+## Fase 5 — recomendador con split temporal (hecho)
 
-Esta es la **Fase 4** (reproducibilidad). Las evaluaciones concretas se apoyan
-en `config` + `dataset`:
+`recommender_eval.py` evalúa el recomendador **real** (`s_d` con vecinos RRF
+recomputados solo con el pasado + decaimiento) bajo un **split temporal
+leak-free**, con ablations, líneas base e IC bootstrap + Wilcoxon.
 
-- **Fase 5** — recomendador real (`s_d` con RRF+decaimiento), **split temporal**,
-  líneas base (frecuencia, léxica), *ablations* e intervalos de confianza. El
-  split actual (`strategy="random_by_developer"`) es una **cota optimista** a
-  reemplazar por `"temporal"`.
+```bash
+cd backend && uv run python -m evaluation.recommender_eval
+# -> evaluation/results/recommender.json + tabla e IC en stdout
+```
+
+Resultado (corte 2023-06-29; pool 2836, test 768, 34 candidatos, coverage 0.91):
+
+| Método | MRR | IC95% | top-1 | top-5 | top-10 |
+|---|---|---|---|---|---|
+| **s_d completo** | **0.496** | [0.468, 0.524] | 35.7% | 67.6% | 78.1% |
+| s_d sin BM25 (solo coseno) | 0.482 | [0.454, 0.509] | 35.4% | 64.3% | 76.0% |
+| s_d sin decaimiento | 0.487 | [0.458, 0.515] | 35.5% | 63.8% | 75.9% |
+| solo BM25 | 0.485 | [0.457, 0.515] | 35.2% | 65.2% | 75.3% |
+| proxy-centroide (artículo previo) | 0.334 | [0.310, 0.357] | 16.4% | 54.8% | 70.3% |
+| frecuencia de cierres | 0.420 | [0.390, 0.451] | 32.6% | 55.3% | 71.7% |
+| azar | 0.103 | [0.093, 0.115] | 2.1% | 13.5% | 26.3% |
+
+Hallazgos: (1) el `s_d` real **supera significativamente** (Wilcoxon p<0.05) al
+proxy-centroide que reportaba el artículo, a la frecuencia y al azar; (2) BM25 y
+el decaimiento **aportan** de forma significativa (ablations); (3) la frecuencia
+de cierres es una línea base **fuerte** (top-1 32.6%), muy por encima del azar
+(2.1%), lo que confirma que comparar solo contra el azar era engañoso.
+
+Tests: `uv run python -m evaluation.tests.test_recommender` (invariante temporal
+sin leakage + s_d > baselines).
+
+## Siguientes fases
+
 - **Fase 6** — validación de la etiqueta `closer` vs. una señal independiente de
-  resolución.
+  resolución (autor del PR/commit).
 - **Fase 7** — agrupamiento (AMI además de NMI/ARI, spherical k-means) y
   coherencia local con métrica independiente del árbol.

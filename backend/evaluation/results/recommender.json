@@ -1,0 +1,116 @@
+{
+  "protocol": {
+    "split": "temporal_global",
+    "test_frac": 0.2,
+    "cutoff": "2023-06-29T18:07:30",
+    "min_closed": 5,
+    "evidence_k": 50,
+    "lambda": 0.5,
+    "seed": 42,
+    "bootstrap": 1000
+  },
+  "data": {
+    "pool_size": 2836,
+    "test_size": 768,
+    "n_candidates": 34,
+    "coverage": 0.9102
+  },
+  "methods": {
+    "sd_full": {
+      "mrr": 0.4958,
+      "mrr_ci95": [
+        0.4678,
+        0.5237
+      ],
+      "top1": 0.3568,
+      "top5": 0.6758,
+      "top10": 0.7812
+    },
+    "sd_sbert_only": {
+      "mrr": 0.4817,
+      "mrr_ci95": [
+        0.4542,
+        0.5087
+      ],
+      "top1": 0.3542,
+      "top5": 0.6432,
+      "top10": 0.7604
+    },
+    "sd_no_decay": {
+      "mrr": 0.4868,
+      "mrr_ci95": [
+        0.4579,
+        0.5149
+      ],
+      "top1": 0.3555,
+      "top5": 0.638,
+      "top10": 0.7591
+    },
+    "bm25_only": {
+      "mrr": 0.485,
+      "mrr_ci95": [
+        0.4572,
+        0.5146
+      ],
+      "top1": 0.3516,
+      "top5": 0.6523,
+      "top10": 0.7526
+    },
+    "centroid_proxy": {
+      "mrr": 0.334,
+      "mrr_ci95": [
+        0.3098,
+        0.3572
+      ],
+      "top1": 0.1641,
+      "top5": 0.5482,
+      "top10": 0.7031
+    },
+    "frequency": {
+      "mrr": 0.4205,
+      "mrr_ci95": [
+        0.3896,
+        0.4509
+      ],
+      "top1": 0.3255,
+      "top5": 0.5534,
+      "top10": 0.7174
+    },
+    "random": {
+      "mrr": 0.1035,
+      "mrr_ci95": [
+        0.0926,
+        0.115
+      ],
+      "top1": 0.0208,
+      "top5": 0.1354,
+      "top10": 0.263
+    }
+  },
+  "wilcoxon_vs_sd_full": {
+    "sd_sbert_only": {
+      "p_value": 0.000819,
+      "sd_full_better": true
+    },
+    "sd_no_decay": {
+      "p_value": 3.3e-05,
+      "sd_full_better": true
+    },
+    "bm25_only": {
+      "p_value": 0.0317,
+      "sd_full_better": true
+    },
+    "centroid_proxy": {
+      "p_value": 0.0,
+      "sd_full_better": true
+    },
+    "frequency": {
+      "p_value": 0.0,
+      "sd_full_better": true
+    },
+    "random": {
+      "p_value": 0.0,
+      "sd_full_better": true
+    }
+  }
+}

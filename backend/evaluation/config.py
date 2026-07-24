@@ -86,16 +86,16 @@ class Recommender:
 
 @dataclass(frozen=True)
 class EvalSplit:
-    """Protocolo de evaluación del recomendador.
+    """Protocolo de evaluación del recomendador (Fase 5).
 
-    strategy documenta el split ACTUAL. El aleatorio por desarrollador es una
-    cota optimista; la Fase 5 lo reemplaza por 'temporal' (train = cerradas antes
-    de t, test = después) y añade líneas base (frecuencia, léxica) e intervalos.
+    Split TEMPORAL global sin fuga de futuro: corte en el percentil (1-test_frac)
+    de la fecha de creación; pool = incidencias cerradas antes del corte; test =
+    creadas tras el corte. Implementado en recommender_eval.py.
     """
-    min_closed: int = 5                # desarrolladores con >= 5 cierres
+    min_closed: int = 5                # desarrolladores con >= 5 cierres en el pool
     test_frac: float = 0.2
     seed: int = SEED
-    strategy: str = "random_by_developer"   # -> "temporal" en Fase 5
+    strategy: str = "temporal_global"
     ks: tuple[int, ...] = (1, 5, 10)
 
 

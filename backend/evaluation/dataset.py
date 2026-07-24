@@ -28,7 +28,7 @@ class Window:
     closer: np.ndarray        # (N,) object (str | None) — etiqueta de capacidad
     assigned_to: np.ndarray   # (N,) object (str | None) — asignatario nominal
     created: np.ndarray       # (N,) datetime64[s] (NaT si falta)
-    changed: np.ndarray       # (N,) datetime64[s] — último cambio (proxy de cierre)
+    closed: np.ndarray        # (N,) datetime64[s] = creación + ttr_days (NaT si falta)
 
     def __len__(self) -> int:
         return len(self.bug_ids)
@@ -60,7 +60,7 @@ def load(paths: Paths | None = None) -> Window:
         int(r["bug_id"]): r
         for r in con.execute(
             "SELECT b.bug_id, b.cluster_id, b.component, b.assigned_to, "
-            "b.creation_time, b.last_change_time, x.closer "
+            "b.creation_time, x.closer, x.ttr_days "
             "FROM bugs b LEFT JOIN bug_extra x ON x.bug_id = b.bug_id"
         )
     }
@@ -76,6 +76,9 @@ def load(paths: Paths | None = None) -> Window:
     def col(key: str) -> np.ndarray:
         return np.array([rows[int(i)][key] for i in ids], dtype=object)
 
+    created = _dates([rows[int(i)]["creation_time"] for i in ids])
+    closed = _closed_from_ttr(created, [rows[int(i)]["ttr_days"] for i in ids])
+
     return Window(
         bug_ids=ids,
         vectors=vectors,
@@ -83,6 +86,17 @@ def load(paths: Paths | None = None) -> Window:
         component=col("component"),
         closer=col("closer"),
         assigned_to=col("assigned_to"),
-        created=_dates([rows[int(i)]["creation_time"] for i in ids]),
-        changed=_dates([rows[int(i)]["last_change_time"] for i in ids]),
+        created=created,
+        closed=closed,
     )
+
+
+def _closed_from_ttr(created: np.ndarray, ttr_days: list) -> np.ndarray:
+    """Tiempo de cierre = creación + ttr_days (last_change_time viene vacío en la DB)."""
+    out = []
+    for cr, t in zip(created, ttr_days):
+        if np.isnat(cr) or t is None:
+            out.append(np.datetime64("NaT"))
+        else:
+            out.append(cr + np.timedelta64(int(round(float(t) * 86400)), "s"))
+    return np.array(out, dtype="datetime64[s]")
