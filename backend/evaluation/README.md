@@ -109,7 +109,49 @@ abiertas (survivorship), a reconocer como limitación.
 
 Tests: `uv run python -m evaluation.tests.test_label_validation`.
 
-## Siguientes fases
+## Fase 7 — agrupamiento y layout (hecho)
 
-- **Fase 7** — agrupamiento (AMI además de NMI/ARI, spherical k-means) y
-  coherencia local con métrica independiente del árbol.
+`clustering_eval.py` corrige P8 (métrica ajustada por azar + sensibilidad a K) y
+P6 (coherencia del layout con métrica independiente del árbol).
+
+```bash
+cd backend && uv run python -m evaluation.clustering_eval
+```
+
+**Calidad del agrupamiento (K=60 de producción, vs `component`, n=3862):**
+
+| Métrica | Valor | Nota |
+|---|---|---|
+| Silhouette euclídeo (crudo) | 0.008 | reproduce el 0.0087 del paper |
+| Silhouette coseno (normalizado) | 0.010 | métrica adecuada para SBERT; sigue ≈0 |
+| NMI | 0.213 | no ajustada por azar |
+| ARI | 0.028 | ajustada; cercana a cero |
+| **AMI** | **0.184** | **ajustada por azar; asociación real y modesta** |
+
+La AMI (0.184) queda cerca de la NMI (0.213): la NMI **no estaba muy inflada**, y
+la asociación con `component` es real pero modesta. Los silhouettes ≈0 con ambas
+métricas confirman que la baja cohesión **no es un artefacto** de usar euclídea.
+
+**Sensibilidad a K** (spherical k-means, silhouette coseno / AMI): paisaje plano,
+`K∈{20..120}` con silhouette entre −0.001 y 0.021 y AMI entre 0.14 y 0.19.
+Ningún K logra silhouette fuerte; **K=60 es una elección defendible**, no óptima
+en un sentido fuerte.
+
+**Coherencia del layout (métrica independiente del árbol):** preservación de las
+vecindades del embedding (coseno 384-d) en el 2D, intra-cluster (k=10):
+
+| Layout | kNN-preservation |
+|---|---|
+| Local cofenético | **0.364** |
+| UMAP global | 0.316 |
+
+El layout local preserva mejor las vecindades semánticas dentro del cluster que
+UMAP, pero **modestamente** (0.36 vs 0.32), no "20×". Esto reemplaza la
+comparación circular anterior con una medida imparcial.
+
+Tests: `uv run python -m evaluation.tests.test_clustering`.
+
+## Estado
+
+Bloque 2 (implementación) completo: Fases 4-7. Los números reales se vuelcan al
+artículo en el **Cierre** (abstract, tablas eval-cluster/eval-recom, discusión).

@@ -1,0 +1,52 @@
+{
+  "clustering_quality": {
+    "k": 60,
+    "silhouette_euclidean_raw": 0.0078,
+    "silhouette_cosine_normalized": 0.0102,
+    "vs_component": {
+      "n": 3862,
+      "nmi": 0.2133,
+      "ari": 0.0278,
+      "ami": 0.1838
+    }
+  },
+  "k_sensitivity": [
+    {
+      "k": 20,
+      "silhouette_cosine": -0.0007,
+      "ami_component": 0.1379
+    },
+    {
+      "k": 40,
+      "silhouette_cosine": 0.0012,
+      "ami_component": 0.1778
+    },
+    {
+      "k": 60,
+      "silhouette_cosine": 0.0102,
+      "ami_component": 0.1838
+    },
+    {
+      "k": 80,
+      "silhouette_cosine": 0.0208,
+      "ami_component": 0.1683
+    },
+    {
+      "k": 100,
+      "silhouette_cosine": 0.0151,
+      "ami_component": 0.1778
+    },
+    {
+      "k": 120,
+      "silhouette_cosine": 0.0121,
+      "ami_component": 0.1897
+    }
+  ],
+  "layout_coherence": {
+    "metric": "knn_preservation_of_embedding_neighbors",
+    "k": 10,
+    "note": "independiente del árbol cofenético; mayor es mejor (0..1)",
+    "local_cofenetic": 0.3642,
+    "umap_global": 0.3165
+  }
+}
