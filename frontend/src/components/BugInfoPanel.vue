@@ -8,38 +8,10 @@ const emit = defineEmits<{ close: []; toggleComments: [] }>()
 
 const store = useGraphStore()
 
-const priorityClass: Record<string, string> = {
-  P1: 'p1',
-  P2: 'p2',
-  P3: 'p3',
-  P4: 'p4',
-  P5: 'p5',
-}
-const severityClass: Record<string, string> = {
-  blocker: 'sev-blocker',
-  critical: 'sev-critical',
-  major: 'sev-major',
-  normal: 'sev-normal',
-  minor: 'sev-minor',
-  trivial: 'sev-trivial',
-}
 const statusClass: Record<string, string> = {
-  NEW: 'st-new',
-  UNCONFIRMED: 'st-new',
-  ASSIGNED: 'st-assigned',
-  'IN PROGRESS': 'st-assigned',
-  RESOLVED: 'st-resolved',
-  VERIFIED: 'st-resolved',
+  OPEN: 'st-open',
   CLOSED: 'st-closed',
-  REOPENED: 'st-new',
-}
-const resolutionClass: Record<string, string> = {
-  FIXED: 'res-fixed',
-  DUPLICATE: 'res-duplicate',
-  WONTFIX: 'res-wontfix',
-  WORKSFORME: 'res-wontfix',
-  INVALID: 'res-invalid',
-  INCOMPLETE: 'res-incomplete',
+  REOPENED: 'st-open',
 }
 const typeClass: Record<string, string> = {
   defect: 'type-defect',
@@ -55,18 +27,53 @@ function formatDate(iso?: string | null): string | null {
     : d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+// Etiquetas de GitHub: openj9 las separa por ';' (Mozilla por ','); soportamos ambos.
 const keywords = computed(() =>
   props.bug.keywords
     ? props.bug.keywords
-        .split(',')
+        .split(/[;,]/)
         .map((k) => k.trim())
         .filter(Boolean)
     : [],
 )
+// Las etiquetas comp:* indican el subsistema → se resaltan distinto
+function isComp(kw: string): boolean {
+  return kw.toLowerCase().startsWith('comp:')
+}
 const createdAt = computed(() => formatDate(props.bug.creation_time))
-const updatedAt = computed(() => formatDate(props.bug.last_change_time))
 
 const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight), 0.0001))
+
+// ── Señales de GitHub ────────────────────────────────────────────────────────
+function initial(name?: string | null): string {
+  return (name || '?').charAt(0).toUpperCase()
+}
+function roleLabel(role?: string | null): string | null {
+  if (!role || role === 'NONE') return null
+  const m: Record<string, string> = {
+    MEMBER: 'miembro',
+    OWNER: 'owner',
+    COLLABORATOR: 'colaborador',
+    CONTRIBUTOR: 'contribuidor',
+  }
+  return m[role] ?? role.toLowerCase()
+}
+function reasonLabel(reason?: string | null): string | null {
+  if (!reason) return null
+  const m: Record<string, string> = {
+    completed: 'completado',
+    not_planned: 'no planificado',
+    reopened: 'reabierto',
+    duplicate: 'duplicado',
+  }
+  return m[reason] ?? reason
+}
+// Asignados: lista múltiple si la hay; si no, el asignado principal
+const assigneeList = computed(() => {
+  const a = props.bug.assignees ?? []
+  if (a.length) return a
+  return props.bug.assigned_to ? [props.bug.assigned_to] : []
+})
 </script>
 
 <template>
@@ -78,8 +85,12 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
         <span v-if="bug.type" class="badge" :class="typeClass[bug.type.toLowerCase()] ?? 'default'">
           {{ bug.type }}
         </span>
+        <span v-if="createdAt" class="created">creado {{ createdAt }}</span>
+        <span v-if="bug.reactions" class="reactions" title="reacciones al issue">♥ {{ bug.reactions }}</span>
       </div>
-      <div class="header-actions">
+      <!-- Embebido en BugDetail: el cerrar y los comentarios ya viven en la barra
+           de pestañas, así que ocultamos estos controles (evita la doble X). -->
+      <div v-if="!embedded" class="header-actions">
         <button
           class="comments-btn"
           :class="{ active: showComments }"
@@ -107,31 +118,108 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
     <!-- Summary -->
     <h2 class="summary">{{ bug.summary }}</h2>
 
-    <!-- Description — most prominent section -->
-    <div v-if="bug.description" class="description-block">
-      <p class="description-text">{{ bug.description }}</p>
+    <!-- Estado del issue (open/closed). Los campos de Bugzilla (prioridad,
+         severidad, resolución) se retiraron: openj9 no los usa. -->
+    <div class="status-strip">
+      <div class="chip">
+        <em>Estado</em>
+        <span class="badge" :class="statusClass[(bug.status ?? '').toUpperCase()] ?? 'default'">
+          {{ bug.status ?? '—' }}
+        </span>
+      </div>
+      <div v-if="reasonLabel(bug.state_reason)" class="chip">
+        <em>Motivo</em>
+        <span class="badge default">{{ reasonLabel(bug.state_reason) }}</span>
+      </div>
     </div>
-    <p v-else class="no-desc">Sin descripción disponible</p>
 
-    <div class="divider" />
+    <!-- Descripción -->
+    <section class="section">
+      <h4 class="section-title">Descripción</h4>
+      <div v-if="bug.description" class="description-block">
+        <p class="description-text">{{ bug.description }}</p>
+      </div>
+      <p v-else class="no-desc">Sin descripción disponible</p>
+    </section>
 
-    <!-- Keywords -->
-    <div v-if="keywords.length" class="keywords">
-      <span
-        v-for="kw in keywords"
-        :key="kw"
-        class="kw-pill"
-        :class="{ active: store.hoveredKeyword === kw }"
-        @mouseenter="store.hoveredKeyword = kw"
-        @mouseleave="store.hoveredKeyword = null"
-      >
-        {{ kw }}
-      </span>
-    </div>
+    <!-- Ubicación -->
+    <section class="section">
+      <h4 class="section-title">Ubicación</h4>
+      <div class="meta-grid">
+        <span class="label">Producto</span>
+        <span class="value">{{ bug.product ?? '—' }}</span>
+
+        <span class="label">Componente</span>
+        <span class="value dim">{{ bug.component ?? '—' }}</span>
+
+        <template v-if="bug.version">
+          <span class="label">Versión</span>
+          <span class="value">{{ bug.version }}</span>
+        </template>
+
+        <template v-if="bug.milestone">
+          <span class="label">Milestone</span>
+          <span class="value">{{ bug.milestone }}</span>
+        </template>
+      </div>
+    </section>
+
+    <!-- Personas (reportó · asignados · cerró) -->
+    <section v-if="bug.creator || assigneeList.length || bug.closer" class="section">
+      <h4 class="section-title">Personas</h4>
+      <div class="people">
+        <div v-if="bug.creator" class="person">
+          <span class="avatar">{{ initial(bug.creator) }}</span>
+          <span class="person-meta">
+            <em>
+              Reportó
+              <span v-if="roleLabel(bug.author_assoc)" class="role-tag"
+                >· {{ roleLabel(bug.author_assoc) }}</span
+              >
+            </em>
+            <span class="person-name">{{ bug.creator }}</span>
+          </span>
+        </div>
+        <div v-for="(a, i) in assigneeList" :key="a" class="person">
+          <span class="avatar assigned">{{ initial(a) }}</span>
+          <span class="person-meta">
+            <em>{{ assigneeList.length > 1 ? `Asignado ${i + 1}` : 'Asignado' }}</em>
+            <span class="person-name">{{ a }}</span>
+          </span>
+        </div>
+        <div v-if="bug.closer" class="person">
+          <span class="avatar closer">{{ initial(bug.closer) }}</span>
+          <span class="person-meta">
+            <em>Cerró</em>
+            <span class="person-name">{{ bug.closer }}</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Etiquetas (términos clave) -->
+    <section v-if="keywords.length" class="section">
+      <h4 class="section-title">
+        Etiquetas <span class="kw-count">{{ keywords.length }}</span>
+      </h4>
+      <div class="keywords">
+        <span
+          v-for="kw in keywords"
+          :key="kw"
+          class="kw-pill"
+          :class="{ active: store.hoveredKeyword === kw, comp: isComp(kw) }"
+          :title="isComp(kw) ? 'Subsistema · resaltar bugs con esta etiqueta' : 'Resaltar bugs con esta etiqueta'"
+          @mouseenter="store.hoveredKeyword = kw"
+          @mouseleave="store.hoveredKeyword = null"
+        >
+          {{ kw }}
+        </span>
+      </div>
+    </section>
 
     <!-- Vector de características (TF-IDF) -->
-    <div v-if="store.features.length" class="features">
-      <h4 class="features-title">Vector de características · TF-IDF</h4>
+    <section v-if="store.features.length" class="section">
+      <h4 class="section-title">Vector de características · TF-IDF</h4>
       <div class="feature-list">
         <div v-for="f in store.features" :key="f.term" class="feature-row">
           <span class="feature-term" :title="f.term">{{ f.term }}</span>
@@ -141,81 +229,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
           <span class="feature-weight">{{ f.weight.toFixed(2) }}</span>
         </div>
       </div>
-    </div>
-
-    <div v-if="store.features.length" class="divider" />
-
-    <!-- Metadata grid -->
-    <div class="meta-grid">
-      <span class="label">Producto</span>
-      <span class="value">{{ bug.product ?? '—' }}</span>
-
-      <span class="label">Componente</span>
-      <span class="value dim">{{ bug.component ?? '—' }}</span>
-
-      <template v-if="bug.version">
-        <span class="label">Versión</span>
-        <span class="value">{{ bug.version }}</span>
-      </template>
-
-      <span class="label">Prioridad</span>
-      <span class="value">
-        <span class="badge" :class="priorityClass[bug.priority ?? ''] ?? 'default'">
-          {{ bug.priority ?? '—' }}
-        </span>
-      </span>
-
-      <span class="label">Severidad</span>
-      <span class="value">
-        <span class="badge" :class="severityClass[(bug.severity ?? '').toLowerCase()] ?? 'default'">
-          {{ bug.severity ?? '—' }}
-        </span>
-      </span>
-
-      <span class="label">Estado</span>
-      <span class="value">
-        <span class="badge" :class="statusClass[bug.status ?? ''] ?? 'default'">
-          {{ bug.status ?? '—' }}
-        </span>
-      </span>
-
-      <span class="label">Resolución</span>
-      <span class="value">
-        <span
-          v-if="bug.resolution"
-          class="badge"
-          :class="resolutionClass[bug.resolution] ?? 'default'"
-        >
-          {{ bug.resolution }}
-        </span>
-        <span v-else class="value dim">—</span>
-      </span>
-
-      <template v-if="bug.creator">
-        <span class="label">Creador</span>
-        <span class="value dim small">{{ bug.creator }}</span>
-      </template>
-
-      <template v-if="bug.assigned_to">
-        <span class="label">Asignado</span>
-        <span class="value dim small">{{ bug.assigned_to }}</span>
-      </template>
-
-      <template v-if="createdAt">
-        <span class="label">Creado</span>
-        <span class="value">{{ createdAt }}</span>
-      </template>
-
-      <template v-if="updatedAt">
-        <span class="label">Actualizado</span>
-        <span class="value">{{ updatedAt }}</span>
-      </template>
-
-      <template v-if="bug.comment_count != null">
-        <span class="label">Comentarios</span>
-        <span class="value">{{ bug.comment_count }}</span>
-      </template>
-    </div>
+    </section>
   </div>
 </template>
 
@@ -226,14 +240,14 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   right: 16px;
   width: 340px;
   max-height: calc(55vh);
-  background: #161b22;
-  border: 1px solid #30363d;
+  background: var(--c-panel);
+  border: 1px solid var(--c-line2);
   border-radius: 12px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   padding: 16px;
   z-index: 50;
   font-family: Inter, system-ui, sans-serif;
@@ -247,7 +261,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   box-shadow: none;
   border: none;
   border-radius: 0;
-  padding: 0;
+  padding: 14px 16px 22px;
 }
 
 .card-header {
@@ -260,7 +274,8 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 .header-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .bug-id {
@@ -268,6 +283,27 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   color: #6366f1;
   font-weight: 700;
   letter-spacing: 0.5px;
+}
+
+.created {
+  font-size: 11px;
+  color: var(--c-dim);
+}
+.created::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--c-dim2);
+}
+
+.reactions {
+  font-size: 11px;
+  color: #fb7185;
+  font-weight: 600;
+}
+.reactions::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--c-dim2);
 }
 
 .header-actions {
@@ -281,9 +317,9 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #21262d;
-  border: 1px solid #30363d;
-  color: #8b949e;
+  background: var(--c-line);
+  border: 1px solid var(--c-line2);
+  color: var(--c-mut);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -297,7 +333,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 }
 .comments-btn:hover,
 .comments-btn.active {
-  background: #1c1f35;
+  background: var(--c-hover);
   border-color: #6366f1;
   color: #6366f1;
 }
@@ -305,7 +341,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 .close-btn {
   background: none;
   border: none;
-  color: #8b949e;
+  color: var(--c-mut);
   font-size: 14px;
   cursor: pointer;
   padding: 3px 7px;
@@ -317,31 +353,74 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   flex-shrink: 0;
 }
 .close-btn:hover {
-  background: #21262d;
-  color: #e2e8f0;
+  background: var(--c-line);
+  color: var(--c-tx);
 }
 
 .summary {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  color: #e2e8f0;
-  line-height: 1.5;
+  color: var(--c-tx);
+  line-height: 1.45;
   margin: 0;
 }
 
-.description-block {
-  background: #0d1117;
-  border: 1px solid #21262d;
+/* ── Estado del issue ─────────────────────────────────────────────────── */
+.status-strip {
+  display: flex;
+  gap: 8px;
+}
+
+.chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
   border-radius: 8px;
-  padding: 10px 12px;
-  max-height: 130px;
+  padding: 8px 10px;
+}
+.chip em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--c-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ── Secciones con título ─────────────────────────────────────────────── */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--c-mut);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  padding-left: 8px;
+  border-left: 2px solid #6366f1;
+}
+
+.description-block {
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  max-height: 230px;
   overflow-y: auto;
 }
 
 .description-text {
-  font-size: 12px;
-  color: #c9d1d9;
-  line-height: 1.65;
+  font-size: 13px;
+  color: var(--c-tx2);
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
@@ -349,56 +428,165 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 
 .no-desc {
   font-size: 12px;
-  color: #4a5568;
+  color: var(--c-dim2);
   margin: 0;
   font-style: italic;
 }
 
 .divider {
   height: 1px;
-  background: #21262d;
+  background: var(--c-line);
   flex-shrink: 0;
+}
+
+/* ── Personas ─────────────────────────────────────────────────────────── */
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+}
+.avatar.assigned {
+  color: #99f6e4;
+  background: rgba(43, 203, 186, 0.16);
+  border-color: rgba(43, 203, 186, 0.4);
+}
+.avatar.closer {
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.16);
+  border-color: rgba(192, 132, 252, 0.4);
+}
+.role-tag {
+  color: #818cf8;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.person-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.person-meta em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--c-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.person-name {
+  font-size: 12px;
+  color: var(--c-tx2);
+  word-break: break-all;
+  line-height: 1.3;
+}
+
+/* ── Fechas y actividad ───────────────────────────────────────────────── */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.stat em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--c-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.stat-value {
+  font-size: 12px;
+  color: var(--c-tx);
+  font-weight: 600;
+}
+
+.kw-count {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--c-dim);
+  background: var(--c-line);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 4px;
 }
 
 .keywords {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .kw-pill {
-  font-size: 10px;
-  color: #8b949e;
-  background: #21262d;
-  border: 1px solid #30363d;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--c-tx2);
+  background: var(--c-bg2);
+  border: 1px solid var(--c-line2);
   border-radius: 999px;
-  padding: 2px 7px;
+  padding: 3px 9px 3px 8px;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.kw-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-mut);
+  flex-shrink: 0;
+}
+/* Etiquetas de subsistema (comp:*) → punto índigo */
+.kw-pill.comp::before {
+  background: #818cf8;
 }
 
 .kw-pill:hover,
 .kw-pill.active {
-  color: #6366f1;
+  color: #818cf8;
   background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.45);
-  box-shadow: 0 0 8px rgba(99, 102, 241, 0.25);
-  transform: scale(1.04);
+  border-color: rgba(99, 102, 241, 0.5);
 }
-
-.features {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.features-title {
-  margin: 0;
-  font-size: 9px;
-  font-weight: 700;
-  color: #8b949e;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.kw-pill.active::before,
+.kw-pill:hover::before {
+  background: #818cf8;
 }
 
 .feature-list {
@@ -416,7 +604,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 
 .feature-term {
   font-size: 11px;
-  color: #c9d1d9;
+  color: var(--c-tx2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -424,7 +612,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 
 .feature-bar-track {
   height: 6px;
-  background: #21262d;
+  background: var(--c-line);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -452,7 +640,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 
 .label {
   font-size: 10px;
-  color: #6b7280;
+  color: var(--c-dim);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   white-space: nowrap;
@@ -460,10 +648,10 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 
 .value {
   font-size: 12px;
-  color: #c9d1d9;
+  color: var(--c-tx2);
 }
 .value.dim {
-  color: #8b949e;
+  color: var(--c-mut);
 }
 .value.small {
   font-size: 11px;
@@ -478,92 +666,14 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
   font-weight: 700;
 }
 
-/* Priority */
-.p1 {
-  background: #3d1219;
-  color: #fc5c65;
-}
-.p2 {
-  background: #3d2010;
-  color: #fd9644;
-}
-.p3 {
-  background: #3d2e00;
-  color: #fed330;
-}
-.p4 {
-  background: #0d3320;
-  color: #26de81;
-}
-.p5 {
-  background: #0d2e30;
-  color: #2bcbba;
-}
-
-/* Severity */
-.sev-blocker {
-  background: #3d1219;
-  color: #fc5c65;
-}
-.sev-critical {
-  background: #3d2010;
-  color: #fd9644;
-}
-.sev-major {
-  background: #3d2e00;
-  color: #fed330;
-}
-.sev-normal {
-  background: #0d1f3c;
-  color: #58a6ff;
-}
-.sev-minor {
-  background: #0d2e30;
-  color: #2bcbba;
-}
-.sev-trivial {
-  background: #1c2128;
-  color: #6b7280;
-}
-
-/* Status */
-.st-new {
-  background: #3d2e00;
-  color: #fed330;
-}
-.st-assigned {
-  background: #0d1f3c;
-  color: #58a6ff;
-}
-.st-resolved {
+/* Status (open/closed de GitHub) */
+.st-open {
   background: #0d3320;
   color: #26de81;
 }
 .st-closed {
-  background: #1c2128;
-  color: #6b7280;
-}
-
-/* Resolution */
-.res-fixed {
-  background: #0d3320;
-  color: #26de81;
-}
-.res-duplicate {
-  background: #1e1035;
-  color: #a78bfa;
-}
-.res-wontfix {
-  background: #1c2128;
-  color: #6b7280;
-}
-.res-invalid {
-  background: #3d1219;
-  color: #fc5c65;
-}
-.res-incomplete {
-  background: #3d2e00;
-  color: #fed330;
+  background: #3a1442;
+  color: #c084fc;
 }
 
 /* Type */
@@ -581,7 +691,7 @@ const maxWeight = computed(() => Math.max(...store.features.map((f) => f.weight)
 }
 
 .default {
-  background: #21262d;
-  color: #8b949e;
+  background: var(--c-line);
+  color: var(--c-mut);
 }
 </style>

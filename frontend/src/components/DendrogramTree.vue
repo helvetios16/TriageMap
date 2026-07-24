@@ -325,8 +325,8 @@ function onLeafClick(n: RNode) {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #0d1117;
-  border-right: 1px solid #21262d;
+  background: var(--c-bg);
+  border-right: 1px solid var(--c-line);
   min-width: 0;
 }
 .dendro-head {
@@ -334,17 +334,17 @@ function onLeafClick(n: RNode) {
   flex-direction: column;
   gap: 2px;
   padding: 10px 14px;
-  border-bottom: 1px solid #21262d;
+  border-bottom: 1px solid var(--c-line);
   flex-shrink: 0;
 }
 .dendro-title {
   font-size: 12px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--c-tx);
 }
 .dendro-sub {
   font-size: 10px;
-  color: #6b7280;
+  color: var(--c-dim);
 }
 .dendro-scroll {
   overflow: auto;
@@ -362,7 +362,7 @@ function onLeafClick(n: RNode) {
   align-items: center;
   gap: 4px;
   font-size: 9px;
-  color: #8b949e;
+  color: var(--c-mut);
 }
 .sev-dot {
   width: 7px;
@@ -378,7 +378,7 @@ g {
   cursor: pointer;
 }
 .collapse-dot {
-  fill: #30363d;
+  fill: var(--c-line2);
   stroke: #6366f1;
   stroke-width: 1.4;
 }
@@ -386,27 +386,27 @@ g.collapsed:hover .collapse-dot {
   fill: #6366f1;
 }
 .collapse-label {
-  fill: #8b949e;
+  fill: var(--c-mut);
   font-size: 10px;
   font-family: Inter, system-ui, sans-serif;
 }
 g.collapsed:hover .collapse-label {
-  fill: #c9d1d9;
+  fill: var(--c-tx2);
 }
 .junction {
   fill: rgba(150, 160, 255, 0.5);
 }
 .leaf-dot {
-  stroke: #0d1117;
+  stroke: var(--c-bg);
   stroke-width: 0.5;
 }
 .leaf-label {
-  fill: #8b949e;
+  fill: var(--c-mut);
   font-size: 10px;
   font-family: Inter, system-ui, sans-serif;
 }
 g.leaf:hover .leaf-label {
-  fill: #e2e8f0;
+  fill: var(--c-tx);
 }
 g.selected .leaf-dot {
   r: 5.5;

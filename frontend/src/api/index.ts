@@ -27,6 +27,14 @@ export interface BugNode {
   creator?: string | null
   assigned_to?: string | null
   description?: string | null
+  // Señales de GitHub (sólo /api/report/{id})
+  author_assoc?: string | null // rol del reporter: MEMBER / CONTRIBUTOR / NONE
+  closer?: string | null // quién cerró el issue
+  state_reason?: string | null // completed / not_planned / reopened / duplicate
+  ttr_days?: number | null // tiempo de resolución (días)
+  reactions?: number | null
+  milestone?: string | null
+  assignees?: string[]
 }
 
 export interface BugEdge {
@@ -55,6 +63,40 @@ export interface BugComment {
   creator: string | null
   time: string | null
   text: string | null
+  role?: string | null // author_assoc: MEMBER / CONTRIBUTOR / NONE…
+  reactions?: number | null
+}
+
+export interface ClusterActivity {
+  months: string[]
+  opened: number[]
+  comments: number[]
+  assigned: number[]
+  closed: number[]
+}
+
+export interface CollabNode {
+  login: string
+  role: string | null
+  activity: number
+  closed: number
+}
+export interface CollabEdge {
+  source: string
+  target: string
+  weight: number
+}
+export interface ClusterCollaboration {
+  nodes: CollabNode[]
+  edges: CollabEdge[]
+}
+
+export interface TimelineEvent {
+  ts: string
+  kind: string // opened/assigned/unassigned/reopened/closed/labeled/unlabeled
+  actor: string | null
+  subject: string | null
+  detail: string | null
 }
 
 export interface RecEvidence {
@@ -146,6 +188,9 @@ export const api = {
   getClusters: () => get<ClusterSummary[]>('/graph/clusters'),
   getPoints: () => get<SemanticPoints>('/graph/points'),
   getCluster: (id: number) => get<ClusterGraph>(`/graph/cluster/${id}`),
+  getClusterActivity: (id: number) => get<ClusterActivity>(`/graph/cluster/${id}/activity`),
+  getClusterCollaboration: (id: number) =>
+    get<ClusterCollaboration>(`/graph/cluster/${id}/collaboration`),
   getClusterPreview: (id: number) => get<ClusterPreview>(`/graph/cluster/${id}/preview`),
   getClusterWordcloud: (id: number) => get<WordCount[]>(`/graph/cluster/${id}/wordcloud`),
   getBug: (id: number) => get<BugNode>(`/report/${id}`),
@@ -155,6 +200,7 @@ export const api = {
   getFeatures: (id: number) => get<TfidfTerm[]>(`/report/${id}/features`),
   getRecommendations: (id: number) => get<TriageRecommendation>(`/report/${id}/recommend`),
   getComments: (id: number) => get<BugComment[]>(`/report/${id}/comments`),
+  getTimeline: (id: number) => get<TimelineEvent[]>(`/report/${id}/timeline`),
   // v2
   getTopicTree: () => get<TopicNode[]>('/topics/tree'),
   getClusterTerms: (id: number) => get<ClusterTerm[]>(`/topics/cluster/${id}/terms`),

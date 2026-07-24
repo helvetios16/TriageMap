@@ -343,23 +343,23 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.ctree { display: flex; flex-direction: column; height: 100%; background: #0d1117; }
-.ctree-head { padding: 10px 14px; border-bottom: 1px solid #21262d; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
-.ctree-title { font-size: 12px; font-weight: 600; color: #e2e8f0; }
-.ctree-sub { font-size: 10px; color: #6b7280; }
+.ctree { display: flex; flex-direction: column; height: 100%; background: var(--c-bg); }
+.ctree-head { padding: 10px 14px; border-bottom: 1px solid var(--c-line); flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
+.ctree-title { font-size: 12px; font-weight: 600; color: var(--c-tx); }
+.ctree-sub { font-size: 10px; color: var(--c-dim); }
 .ctree-scroll { overflow: auto; flex: 1; padding: 8px 0; }
-.ctree-msg { color: #8b949e; padding: 16px 14px; font-size: 12px; }
+.ctree-msg { color: var(--c-mut); padding: 16px 14px; font-size: 12px; }
 .ctree-msg.err { color: #ff9b9b; }
 .link { fill: none; stroke: rgba(150, 165, 255, 0.4); stroke-width: 1.2; }
 g { cursor: pointer; }
-.collapse-dot { fill: #30363d; stroke: #6366f1; stroke-width: 1.4; }
+.collapse-dot { fill: var(--c-line2); stroke: #6366f1; stroke-width: 1.4; }
 g.collapsed:hover .collapse-dot { fill: #6366f1; }
-.collapse-label { fill: #8b949e; font-size: 10px; font-family: Inter, system-ui, sans-serif; }
-g.collapsed:hover .collapse-label { fill: #c9d1d9; }
+.collapse-label { fill: var(--c-mut); font-size: 10px; font-family: Inter, system-ui, sans-serif; }
+g.collapsed:hover .collapse-label { fill: var(--c-tx2); }
 .junction { fill: rgba(150, 160, 255, 0.5); }
-.leaf-dot { stroke: #0d1117; stroke-width: 0.5; }
-.leaf-label { fill: #c9d1d9; font-size: 11px; font-family: Inter, system-ui, sans-serif; }
-.leaf-label .cid { fill: #6b7280; }
+.leaf-dot { stroke: var(--c-bg); stroke-width: 0.5; }
+.leaf-label { fill: var(--c-tx2); font-size: 11px; font-family: Inter, system-ui, sans-serif; }
+.leaf-label .cid { fill: var(--c-dim); }
 g.leaf:hover .leaf-label { fill: #fff; }
 g.leaf:hover .leaf-dot { stroke: #fff; stroke-width: 1; }
 /* Realce sincronizado con el mapa */
@@ -373,7 +373,7 @@ g.group .leaf-label { fill: #7fd1a0; }
 g.group .leaf-dot { stroke: #7fd1a0; stroke-width: 1.2; opacity: 1; }
 .group-cloud {
   flex-shrink: 0;
-  border-top: 1px solid #21262d;
+  border-top: 1px solid var(--c-line);
   padding: 9px 12px 11px;
   max-height: 33%;
   overflow: auto;

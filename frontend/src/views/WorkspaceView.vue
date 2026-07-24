@@ -1,0 +1,652 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Graph from 'graphology'
+import { useGraphStore } from '@/stores/graph'
+import GraphCanvas from '@/components/GraphCanvas.vue'
+import CollaborationGraph from '@/components/CollaborationGraph.vue'
+import ClusterTreePanel from '@/components/ClusterTreePanel.vue'
+import DendrogramTree from '@/components/DendrogramTree.vue'
+import BugDetail from '@/components/BugDetail.vue'
+import RecommendPanel from '@/components/RecommendPanel.vue'
+import DeveloperProfile from '@/components/DeveloperProfile.vue'
+import ClusterOverview from '@/components/ClusterOverview.vue'
+import WordcloudTabs from '@/components/WordcloudTabs.vue'
+import ActivityChart from '@/components/ActivityChart.vue'
+import { clusterColor, clusterRgba } from '@/utils/colors'
+import { useTheme } from '@/composables/useTheme'
+import { api, type ClusterTerm, type ClusterDeveloper } from '@/api'
+
+const store = useGraphStore()
+const route = useRoute()
+const router = useRouter()
+
+// ── Vista única ───────────────────────────────────────────────────────────────
+// Todo vive en UN componente. El router solo refleja el estado en la URL
+// (deep-linking); como todas las rutas montan este mismo componente, navegar
+// entre mapa y cluster NO remonta la página: solo cambian los paneles.
+const isMap = computed(() => store.viewMode === 'clusters')
+
+// ── Tema claro/oscuro ─────────────────────────────────────────────────────────
+// Fuente única de verdad compartida (los lienzos Sigma también la observan).
+const { isLight, toggle: toggleTheme } = useTheme()
+
+// ── Mapa semántico (nube de puntos, todos los bugs) ───────────────────────────
+const mapGraph = ref(new Graph({ type: 'undirected', multi: false }))
+function buildPointsGraph(): Graph {
+  const g = new Graph({ type: 'undirected', multi: false })
+  const p = store.points
+  if (!p) return g
+  for (let i = 0; i < p.bug_id.length; i++) {
+    const cid = p.cluster_id[i] ?? 0
+    g.addNode(String(p.bug_id[i]), {
+      x: p.x[i] ?? 0,
+      y: p.y[i] ?? 0,
+      size: 2.2,
+      color: clusterRgba(cid, 0.62),
+      label: '',
+      cluster_id: cid,
+    })
+  }
+  return g
+}
+watch(() => store.points, () => (mapGraph.value = buildPointsGraph()))
+
+// ── Grafo del cluster (layout cofenético force-directed del backend) ───────────
+const clusterSigmaGraph = ref(new Graph({ type: 'undirected', multi: false }))
+function buildBugGraph(): Graph {
+  const g = new Graph({ type: 'undirected', multi: false })
+  if (!store.clusterGraph) return g
+  store.clusterGraph.nodes.forEach((n) => {
+    g.addNode(String(n.bug_id), {
+      x: n.x,
+      y: n.y,
+      size: 4,
+      // Color = cluster (coherente con el mapa); ya no por prioridad (openj9 no la usa)
+      color: clusterColor(store.selectedClusterId ?? 0),
+      label: '',
+      keywords: n.keywords || '',
+      summary: n.summary,
+      product: n.product || '',
+      component: n.component || '',
+      status: (n.status || '').toLowerCase(),
+    })
+  })
+  return g
+}
+watch(() => store.clusterGraph, () => (clusterSigmaGraph.value = buildBugGraph()))
+
+// Al cambiar de tema, los colores de cluster (clusterColor/clusterRgba) cambian de
+// luminosidad. Como van horneados en los atributos del grafo, hay que reconstruirlo
+// para que el lienzo Sigma adopte la nueva paleta (GraphCanvas reinicia al cambiar
+// la instancia de grafo).
+watch(isLight, () => {
+  mapGraph.value = buildPointsGraph()
+  clusterSigmaGraph.value = buildBugGraph()
+})
+
+// Conteo de abiertos/cerrados del cluster (para el filtro de estado)
+const statusCounts = computed(() => {
+  const nodes = store.clusterGraph?.nodes ?? []
+  let open = 0
+  let closed = 0
+  for (const n of nodes) {
+    const s = (n.status || '').toLowerCase()
+    if (s === 'open') open++
+    else if (s === 'closed') closed++
+  }
+  return { open, closed, all: nodes.length }
+})
+
+// ── Navegación in-place (sin cambiar de página) ───────────────────────────────
+// El mapa de clusters NUNCA se desmonta: abrir un cluster solo lo resalta en el
+// mapa (resto atenuado) y abre el panel lateral con su detalle.
+async function openCluster(cid: number) {
+  await store.loadCluster(cid)
+  store.spotlightCluster(cid) // resalta el cluster activo en el mapa, atenúa el resto
+  syncUrl()
+}
+async function backToMap() {
+  await store.loadPoints()
+  store.clearClusterFocus() // devuelve el mapa a su estado pleno
+  syncUrl()
+}
+
+function handleMapNodeClick(key: string) {
+  const cid = mapGraph.value.getNodeAttribute(key, 'cluster_id') as number
+  openCluster(Number(cid))
+}
+function handleMapStageClick() {
+  // Clic en el vacío del mapa: solo limpia el realce si NO hay un cluster abierto
+  // (con el panel abierto el spotlight debe persistir).
+  if (store.selectedClusterId == null) store.clearClusterFocus()
+}
+function handleClusterNodeClick(key: string) {
+  store.selectBug(Number(key))
+}
+function closeBug() {
+  store.clearSelectedBug()
+}
+function onTreeSelect(clusterId: number) {
+  // En el mapa, seleccionar en el árbol abre el cluster in-place.
+  openCluster(clusterId)
+}
+
+// ── Árbol de clusters (panel lateral, modo mapa) ──────────────────────────────
+const showTree = ref(false)
+watch(showTree, (open) => {
+  if (!open) store.clearClusterFocus()
+  if (open) showDevs.value = false // mutuamente excluyentes
+})
+
+// ── Perfiles de desarrollador (panel lateral global, modo mapa) ───────────────
+// Vista repo-wide de capacidad por fusión tardía (tópicos + subsistemas resueltos).
+const showDevs = ref(false)
+watch(showDevs, (open) => {
+  if (open) showTree.value = false
+})
+function onDevSelectCluster(cid: number) {
+  showDevs.value = false
+  openCluster(cid) // highlighting coordinado: el perfil abre su tópico en el mapa
+}
+
+// ── Preview de cluster al pasar el cursor (modo mapa) ─────────────────────────
+const hoveredClusterPreview = ref<any | null>(null)
+const hoverTerms = ref<ClusterTerm[]>([])
+const hoverDevs = ref<ClusterDeveloper[]>([])
+let hoverTimeout: any = null
+function clearHover() {
+  hoveredClusterPreview.value = null
+  hoverTerms.value = []
+  hoverDevs.value = []
+}
+function handleNodeHover(key: string | null) {
+  if (hoverTimeout) clearTimeout(hoverTimeout)
+  // El preview de cluster al pasar el cursor solo aplica en el mapa (sin cluster
+  // abierto); con un cluster abierto el panel ya muestra su detalle.
+  if (!key || !isMap.value) {
+    clearHover()
+    return
+  }
+  const cid = mapGraph.value.getNodeAttribute(key, 'cluster_id') as number
+  hoverTimeout = setTimeout(async () => {
+    const id = Number(cid)
+    const [prev, terms, devs] = await Promise.allSettled([
+      store.loadClusterPreview(id),
+      api.getClusterTerms(id),
+      api.getClusterDevelopers(id),
+    ])
+    if (prev.status !== 'fulfilled') {
+      clearHover()
+      return
+    }
+    hoveredClusterPreview.value = prev.value
+    hoverTerms.value = terms.status === 'fulfilled' ? terms.value : []
+    hoverDevs.value = devs.status === 'fulfilled' ? devs.value : []
+  }, 150)
+}
+
+// ── Sincronización estado ↔ URL (deep-linking, sin remontar) ──────────────────
+function syncUrl() {
+  let target = '/'
+  if (store.selectedClusterId != null) {
+    target = `/cluster/${store.selectedClusterId}`
+    if (store.selectedBug) target += `/bug/${store.selectedBug.bug_id}`
+  }
+  if (route.fullPath !== target) router.replace(target)
+}
+
+async function syncFromRoute() {
+  const id = route.params.id != null ? Number(route.params.id) : null
+  const bugId = route.params.bugId != null ? Number(route.params.bugId) : null
+  if (id == null) {
+    if (!isMap.value) {
+      await store.loadPoints()
+      store.clearClusterFocus()
+    }
+    return
+  }
+  if (store.selectedClusterId !== id) {
+    await store.loadCluster(id)
+    store.spotlightCluster(id)
+  }
+  if (bugId != null) {
+    if (store.selectedBug?.bug_id !== bugId) await store.selectBug(bugId)
+  } else if (store.selectedBug) {
+    store.clearSelectedBug()
+  }
+}
+
+// Refleja en la URL la selección de bug (click en árbol, grafo o evidencia)
+watch(
+  () => store.selectedBug?.bug_id,
+  () => syncUrl(),
+)
+// Soporta back/forward del navegador
+watch(() => [route.params.id, route.params.bugId], () => syncFromRoute())
+
+function handleKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  if (store.selectedBug) closeBug()
+  else if (!isMap.value) backToMap()
+}
+
+onMounted(async () => {
+  await store.loadPoints() // siempre carga el mapa (contexto base)
+  await syncFromRoute() // restaura cluster/bug si la URL los trae (deep-link)
+  window.addEventListener('keydown', handleKeydown)
+})
+onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
+</script>
+
+<template>
+  <div class="explorer">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" />
+        <span class="brand-name">TriageMap</span>
+      </div>
+      <span class="sep-v" />
+      <div class="breadcrumb">
+        <button class="crumb" :class="{ 'crumb-current': isMap }" :disabled="isMap" @click="backToMap">
+          Mapa semántico
+        </button>
+        <template v-if="!isMap">
+          <span class="sep">›</span>
+          <button
+            class="crumb"
+            :class="{ 'crumb-current': !store.selectedBug }"
+            :disabled="!store.selectedBug"
+            @click="closeBug"
+          >
+            Cluster {{ store.selectedClusterId }}
+          </button>
+        </template>
+        <template v-if="store.selectedBug">
+          <span class="sep">›</span>
+          <span class="crumb crumb-current">Bug {{ store.selectedBug.bug_id }}</span>
+        </template>
+      </div>
+
+      <!-- Árbol de tópicos: en el mapa enfoca clusters -->
+      <button
+        v-if="isMap"
+        class="crumb tree-toggle"
+        :class="{ active: showTree }"
+        @click="showTree = !showTree"
+      >
+        {{ showTree ? '✕ Árbol de tópicos' : '⌗ Árbol de tópicos' }}
+      </button>
+
+      <!-- Perfiles de desarrollador: capacidad repo-wide (modo mapa) -->
+      <button
+        v-if="isMap"
+        class="crumb tree-toggle"
+        :class="{ active: showDevs }"
+        @click="showDevs = !showDevs"
+      >
+        {{ showDevs ? '✕ Perfiles' : '◍ Perfiles' }}
+      </button>
+
+      <!-- Toggle del centro: grafo del cluster ↔ red de colaboración (paper Twitter/X) -->
+      <div v-if="!isMap" class="center-toggle">
+        <button :class="{ on: store.centerView === 'cluster' }" @click="store.setCenterView('cluster')">
+          Cluster
+        </button>
+        <button :class="{ on: store.centerView === 'collab' }" @click="store.setCenterView('collab')">
+          Colaboración
+        </button>
+      </div>
+
+      <div v-if="!isMap" class="search-box">
+        <input
+          v-model="store.searchQuery"
+          type="text"
+          placeholder="Buscar bug (summary, ID, kw)..."
+          class="search-input"
+        />
+        <button v-if="store.searchQuery" class="clear-search" @click="store.searchQuery = ''">✕</button>
+      </div>
+
+      <div class="meta">
+        <template v-if="store.points">
+          <span class="stat-pill">{{ store.clusters.length }} clusters</span>
+          <span class="stat-pill">{{ store.points.bug_id.length.toLocaleString() }} bugs</span>
+        </template>
+        <button class="theme-toggle" :title="isLight ? 'Tema oscuro' : 'Tema claro'" @click="toggleTheme">
+          {{ isLight ? '☾' : '☀' }}
+        </button>
+      </div>
+
+      <div v-if="store.loading" class="loader"><span class="spinner" /><span>Cargando…</span></div>
+      <div v-if="store.error" class="error-msg">{{ store.error }}</div>
+    </header>
+
+    <div class="main">
+      <!-- Layout A+C (ver doc/layout-variantes-mockups.html):
+           · Sin cluster → el mapa ocupa todo el centro.
+           · Con cluster → 3 columnas: riel izq (personas) | CENTRO (grafo arriba +
+             detalle del bug abajo) | riel der (tópicos). El detalle solo ocupa el
+             ancho del centro; los rieles quedan a toda altura. -->
+      <div class="workspace">
+        <!-- SIN CLUSTER: mapa de clusters a pantalla completa -->
+        <GraphCanvas
+          v-if="isMap"
+          :graph="mapGraph"
+          mode="map"
+          class="map-full"
+          @click-node="handleMapNodeClick"
+          @hover-node="handleNodeHover"
+          @click-stage="handleMapStageClick"
+        />
+
+        <!-- CON CLUSTER: rieles + centro -->
+        <template v-else>
+          <!-- RIEL IZQUIERDO · personas/repo -->
+          <aside class="rail rail-left">
+            <div class="rail-block">
+              <ClusterOverview />
+            </div>
+            <div v-if="store.selectedBug" class="rail-block grow scroll">
+              <RecommendPanel
+                embedded
+                :recommendation="store.recommendations"
+                @select-bug="(id: number) => store.selectBug(id)"
+              />
+            </div>
+          </aside>
+
+          <!-- CENTRO · grafo (cluster ↔ colaboración) arriba + detalle del bug abajo -->
+          <div class="center">
+            <div class="center-canvas">
+              <GraphCanvas
+                v-if="store.centerView === 'cluster'"
+                :graph="clusterSigmaGraph"
+                mode="cluster"
+                class="fill"
+                @click-node="handleClusterNodeClick"
+                @click-stage="closeBug"
+              />
+              <CollaborationGraph v-else class="fill" />
+
+              <!-- Filtro por estado (solo grafo del cluster): mostrar abiertos/cerrados -->
+              <div v-if="store.centerView === 'cluster'" class="status-filter">
+                <button :class="{ on: store.statusFilter === 'all' }" @click="store.statusFilter = 'all'">
+                  Todos
+                </button>
+                <button
+                  class="open"
+                  :class="{ on: store.statusFilter === 'open' }"
+                  @click="store.statusFilter = store.statusFilter === 'open' ? 'all' : 'open'"
+                >
+                  ● Abiertos <b>{{ statusCounts.open }}</b>
+                </button>
+                <button
+                  class="closed"
+                  :class="{ on: store.statusFilter === 'closed' }"
+                  @click="store.statusFilter = store.statusFilter === 'closed' ? 'all' : 'closed'"
+                >
+                  ● Cerrados <b>{{ statusCounts.closed }}</b>
+                </button>
+              </div>
+            </div>
+            <section v-if="store.selectedBug" class="center-detail">
+              <BugDetail @close="closeBug" />
+            </section>
+          </div>
+
+          <!-- RIEL DERECHO · mapa de clusters + tópicos/tiempo -->
+          <aside class="rail rail-right">
+            <div class="rail-block">
+              <h4 class="rail-h">Mapa de clusters <small>· clic para cambiar</small></h4>
+              <div class="rail-map">
+                <GraphCanvas
+                  :graph="mapGraph"
+                  mode="map"
+                  class="fill"
+                  @click-node="handleMapNodeClick"
+                  @click-stage="handleMapStageClick"
+                />
+              </div>
+            </div>
+            <div class="rail-block grow">
+              <WordcloudTabs />
+            </div>
+            <div class="rail-block">
+              <ActivityChart />
+            </div>
+            <div class="rail-block grow">
+              <h4 class="rail-h">Árbol del cluster</h4>
+              <div class="rail-scroll">
+                <DendrogramTree
+                  v-if="store.dendrogram"
+                  :key="`dendro-${store.selectedClusterId}`"
+                  :tree="store.dendrogram"
+                  :cluster-id="store.selectedClusterId"
+                />
+              </div>
+            </div>
+          </aside>
+        </template>
+      </div>
+    </div>
+
+    <!-- Panel árbol de tópicos global (modo mapa) -->
+    <Transition name="tree-slide">
+      <aside v-if="isMap && showTree" class="cluster-tree">
+        <ClusterTreePanel @select="onTreeSelect" />
+      </aside>
+    </Transition>
+
+    <!-- Panel perfiles de desarrollador (modo mapa, lado izquierdo) -->
+    <Transition name="devs-slide">
+      <aside v-if="isMap && showDevs" class="dev-rail">
+        <DeveloperProfile @close="showDevs = false" @select-cluster="onDevSelectCluster" />
+      </aside>
+    </Transition>
+
+    <!-- Preview de cluster al pasar el cursor (modo mapa) -->
+    <Transition name="panel">
+      <div
+        v-if="isMap && hoveredClusterPreview"
+        :key="`cluster-preview-${hoveredClusterPreview.cluster_id}`"
+        class="cluster-preview-card"
+      >
+        <div class="preview-header">
+          <div class="title">
+            <span
+              class="icon-dot"
+              :style="{
+                background: clusterColor(hoveredClusterPreview.cluster_id),
+                boxShadow: `0 0 8px ${clusterColor(hoveredClusterPreview.cluster_id)}`,
+              }"
+            />
+            <h3>Cluster #{{ hoveredClusterPreview.cluster_id }}</h3>
+          </div>
+          <span class="size-pill">
+            {{ store.clusters.find((c) => c.cluster_id === hoveredClusterPreview.cluster_id)?.size }} bugs
+          </span>
+        </div>
+        <div class="divider" />
+        <div class="preview-section">
+          <h4>Términos distintivos · c-TF-IDF</h4>
+          <div class="preview-words">
+            <span
+              v-for="t in (hoverTerms.length ? hoverTerms.slice(0, 10) : hoveredClusterPreview.top_words.map((w: string) => ({ word: w })))"
+              :key="t.word"
+              class="word-capsule"
+            >{{ t.word }}</span>
+          </div>
+        </div>
+        <div class="divider" />
+        <div class="preview-section">
+          <h4>Resuelto por · capacidad</h4>
+          <div v-if="hoverDevs.length" class="preview-list">
+            <div v-for="d in hoverDevs.slice(0, 5)" :key="d.developer" class="preview-item">
+              <span class="item-name">{{ d.developer.split('@')[0] }}</span>
+              <span class="item-count">{{ d.fixed_count }}</span>
+            </div>
+          </div>
+          <div v-else style="color:#6b7280;font-size:12px">sin bugs cerrados registrados</div>
+        </div>
+      </div>
+    </Transition>
+
+    <footer class="legend">
+      <span class="legend-hint">
+        {{ isMap
+          ? 'Cada punto es un bug · color = cluster · clic en una zona para explorarla'
+          : 'Clic en un bug (árbol o grafo) para inspeccionarlo · Esc para volver' }}
+      </span>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--c-bg);
+  color: var(--c-tx);
+  font-family: Inter, system-ui, sans-serif;
+  position: relative;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  height: 48px;
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--c-line);
+  flex-shrink: 0;
+}
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand-dot { width: 8px; height: 8px; border-radius: 50%; background: #6366f1; box-shadow: 0 0 6px #6366f180; }
+.brand-name { font-size: 13px; font-weight: 600; letter-spacing: 0.2px; }
+.sep-v { width: 1px; height: 18px; background: var(--c-line); }
+.breadcrumb { display: flex; align-items: center; gap: 6px; }
+.crumb {
+  background: none; border: none; color: var(--c-mut); font-size: 13px; cursor: pointer;
+  padding: 4px 8px; border-radius: 4px; transition: color 0.15s, background 0.15s;
+}
+.crumb:hover:not(:disabled) { color: #6366f1; background: var(--c-hover); }
+.crumb-current { color: var(--c-tx2); cursor: default; }
+.crumb:disabled { cursor: default; }
+.sep { color: var(--c-dim2); }
+.tree-toggle { border: 1px solid var(--c-line2); color: var(--c-tx2); border-radius: 6px; padding: 5px 12px; margin-left: 8px; font-size: 12px; }
+.tree-toggle.active { border-color: #6366f1; color: #c7ccff; }
+.tree-toggle:hover { background: var(--c-hover); color: #a5b4fc; }
+.meta { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.stat-pill { font-size: 11px; color: var(--c-mut); background: var(--c-line); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--c-line2); }
+.theme-toggle { background: var(--c-line); border: 1px solid var(--c-line2); color: var(--c-tx2); cursor: pointer; width: 26px; height: 26px; border-radius: 7px; font-size: 14px; line-height: 1; display: grid; place-items: center; transition: background 0.15s, color 0.15s; }
+.theme-toggle:hover { background: var(--c-hover); color: var(--c-tx); }
+.loader { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #6366f1; }
+.spinner { width: 12px; height: 12px; border: 2px solid #6366f1; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.error-msg { font-size: 12px; color: #fc5c65; }
+
+.search-box { position: relative; display: flex; align-items: center; margin-left: 12px; width: 260px; }
+.search-input { width: 100%; height: 28px; background: var(--c-bg); border: 1px solid var(--c-line2); border-radius: 6px; padding: 0 26px 0 10px; font-size: 12px; color: var(--c-tx2); }
+.search-input:focus { outline: none; border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.25); background: var(--c-panel); }
+.clear-search { position: absolute; right: 8px; background: none; border: none; color: var(--c-mut); cursor: pointer; font-size: 10px; }
+
+.main { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+/* ── Layout A+C ─────────────────────────────────────────────────────────────────
+   Sin cluster: mapa a pantalla completa. Con cluster: riel izq (personas, toda
+   altura) | centro (grafo arriba + detalle del bug abajo) | riel der (tópicos). */
+.workspace { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; }
+.map-full { flex: 1; min-width: 0; }
+
+.rail {
+  display: flex; flex-direction: column; min-height: 0; flex-shrink: 0;
+  background: var(--c-bg2); overflow: hidden;
+}
+.rail-left { width: 320px; border-right: 1px solid var(--c-line); }
+.rail-right { width: 420px; border-left: 1px solid var(--c-line); }
+.rail-block { padding: 12px 12px; display: flex; flex-direction: column; min-height: 0; }
+.rail-block + .rail-block { border-top: 1px solid var(--c-line); }
+.rail-block.grow { flex: 1; }
+.rail-block.scroll { overflow: auto; }
+.rail-h { margin: 0 0 7px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--c-mut); flex-shrink: 0; }
+.rail-h small { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--c-dim2); }
+.rail-scroll { flex: 1; min-height: 0; overflow: auto; }
+/* Mini-mapa de clusters acoplado en el riel derecho */
+.rail-map { height: 200px; position: relative; border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; background: var(--c-bg); }
+
+/* Centro: grafo (arriba) + detalle del bug (abajo, solo bajo el grafo) */
+.center { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.center-canvas { flex: 1.4; min-height: 0; position: relative; }
+
+/* Filtro por estado, flotante sobre el grafo del cluster */
+.status-filter {
+  position: absolute; top: 10px; left: 10px; z-index: 6;
+  display: flex; gap: 4px;
+  background: rgba(22, 27, 34, 0.9); border: 1px solid var(--c-line2); border-radius: 8px;
+  padding: 3px; backdrop-filter: blur(4px);
+}
+.status-filter button {
+  background: none; border: none; color: var(--c-mut); font-size: 11px; cursor: pointer;
+  padding: 4px 9px; border-radius: 6px; transition: color 0.15s, background 0.15s;
+  display: flex; align-items: center; gap: 4px;
+}
+.status-filter button b { color: var(--c-tx2); font-weight: 700; }
+.status-filter button:hover { background: var(--c-hover); color: var(--c-tx2); }
+.status-filter button.open { color: #6b7b8c; }
+.status-filter button.closed { color: #6b7b8c; }
+.status-filter button.open.on { background: rgba(52, 211, 153, 0.14); color: #34d399; }
+.status-filter button.closed.on { background: rgba(192, 132, 252, 0.14); color: #c084fc; }
+.status-filter button.on:not(.open):not(.closed) { background: var(--c-hover); color: var(--c-tx2); }
+.center-detail { flex: 1; min-height: 0; border-top: 1px solid var(--c-line2); overflow: hidden; }
+.fill { width: 100%; height: 100%; }
+
+/* Toggle del centro (topbar) */
+.center-toggle { display: flex; gap: 0; border: 1px solid var(--c-line2); border-radius: 7px; overflow: hidden; margin-left: 8px; }
+.center-toggle button {
+  background: none; border: none; color: var(--c-mut); font-size: 12px; cursor: pointer; padding: 5px 12px;
+  transition: color 0.15s, background 0.15s;
+}
+.center-toggle button:hover { color: #a5b4fc; }
+.center-toggle button.on { background: rgba(56,189,248,0.12); color: #7dd3fc; }
+
+
+.cluster-tree {
+  position: absolute; top: 48px; right: 0; bottom: 0; width: 400px; z-index: 20;
+  border-left: 1px solid var(--c-line); box-shadow: -8px 0 24px rgba(0,0,0,0.35); overflow: hidden;
+}
+.tree-slide-enter-active, .tree-slide-leave-active { transition: transform 0.22s ease, opacity 0.22s ease; }
+.tree-slide-enter-from, .tree-slide-leave-to { transform: translateX(20px); opacity: 0; }
+
+.dev-rail {
+  position: absolute; top: 48px; left: 0; bottom: 0; width: 380px; z-index: 20;
+  border-right: 1px solid var(--c-line); box-shadow: 8px 0 24px rgba(0,0,0,0.35); overflow: hidden;
+}
+.devs-slide-enter-active, .devs-slide-leave-active { transition: transform 0.22s ease, opacity 0.22s ease; }
+.devs-slide-enter-from, .devs-slide-leave-to { transform: translateX(-20px); opacity: 0; }
+
+.legend { height: 36px; display: flex; align-items: center; gap: 16px; padding: 0 20px; background: var(--c-panel); border-top: 1px solid var(--c-line); flex-shrink: 0; }
+.legend-hint { font-size: 12px; color: var(--c-dim2); margin-left: auto; }
+
+.cluster-preview-card {
+  position: fixed; top: 64px; right: 16px; width: 340px; background: var(--c-panel); border: 1px solid var(--c-line2);
+  border-radius: 12px; box-shadow: 0 8px 40px rgba(0,0,0,0.55); display: flex; flex-direction: column; padding: 16px; gap: 12px; z-index: 40;
+}
+.preview-header { display: flex; align-items: center; justify-content: space-between; }
+.preview-header .title { display: flex; align-items: center; gap: 8px; }
+.icon-dot { width: 8px; height: 8px; border-radius: 50%; }
+.cluster-preview-card h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.size-pill { background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.25); color: #818cf8; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.preview-section { display: flex; flex-direction: column; gap: 6px; }
+.preview-section h4 { margin: 0; font-size: 9px; font-weight: 700; color: var(--c-mut); text-transform: uppercase; letter-spacing: 0.5px; }
+.preview-words { display: flex; flex-wrap: wrap; gap: 4px; }
+.word-capsule { font-size: 10px; color: var(--c-tx2); background: var(--c-line); border: 1px solid var(--c-line2); border-radius: 4px; padding: 2px 6px; }
+.preview-list { display: flex; flex-direction: column; gap: 5px; }
+.preview-item { display: flex; align-items: center; justify-content: space-between; font-size: 11px; }
+.item-name { color: var(--c-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.item-count { color: #818cf8; font-weight: 700; font-size: 10px; }
+.divider { height: 1px; background: var(--c-line); }
+.panel-enter-active, .panel-leave-active { transition: transform 0.22s ease, opacity 0.22s ease; }
+.panel-enter-from, .panel-leave-to { transform: translateX(100%); opacity: 0; }
+</style>

@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { TriageRecommendation } from '@/api'
+import { useGraphStore } from '@/stores/graph'
 
 const props = defineProps<{ recommendation: TriageRecommendation | null; embedded?: boolean }>()
 const emit = defineEmits<{ close: []; selectBug: [id: number] }>()
 
+const store = useGraphStore()
 const expanded = ref<string | null>(null)
 
 const candidates = computed(() => props.recommendation?.candidates ?? [])
 const considered = computed(() => props.recommendation?.considered ?? 0)
+
+// Realidad del bug: quién lo cerró (ground truth) y si está cerrado. Permite
+// CONTRASTAR la recomendación con quien realmente lo resolvió.
+const closer = computed(() => store.selectedBug?.closer ?? null)
+const isClosed = computed(() => (store.selectedBug?.status ?? '').toLowerCase() === 'closed')
+const closerRank = computed(() =>
+  closer.value ? candidates.value.findIndex((c) => c.developer === closer.value) : -1,
+)
 
 function toggle(dev: string) {
   expanded.value = expanded.value === dev ? null : dev
@@ -59,7 +69,12 @@ const llm = computed(() => {
 
   const confidence = top.score >= 0.6 ? 'alta' : top.score >= 0.35 ? 'media' : 'baja'
 
-  return { headline: `Recomiendo asignar este bug a ${topName}.`, reasons, confidence }
+  // Bug ya cerrado → no tiene sentido "asignar": enmarcamos como predicción del resolutor.
+  const headline = isClosed.value
+    ? `Para bugs así, ${topName} es quien más los ha resuelto.`
+    : `Recomiendo asignar este bug a ${topName}.`
+
+  return { headline, reasons, confidence }
 })
 </script>
 
@@ -93,6 +108,16 @@ const llm = computed(() => {
       resueltos, ponderado por similitud y recencia.
     </p>
 
+    <!-- Realidad del bug: quién lo cerró, contrastado con la recomendación -->
+    <div v-if="closer" class="closer-banner" :class="{ match: closerRank === 0 }">
+      <span class="cb-who">
+        <span class="cb-dot" /> Lo cerró <strong>{{ shortName(closer) }}</strong>
+      </span>
+      <span v-if="closerRank === 0" class="cb-tag ok">✓ es el recomendado #1</span>
+      <span v-else-if="closerRank > 0" class="cb-tag">está en el ranking · #{{ closerRank + 1 }}</span>
+      <span v-else class="cb-tag warn">no está en el ranking</span>
+    </div>
+
     <!-- Resumen del LLM (simulado) -->
     <div v-if="llm" class="llm">
       <div class="llm-head">
@@ -115,7 +140,7 @@ const llm = computed(() => {
       <div v-for="(c, i) in candidates" :key="c.developer" class="dev-block">
         <button
           class="dev-row"
-          :class="{ open: expanded === c.developer }"
+          :class="{ open: expanded === c.developer, 'is-closer': c.developer === closer }"
           @click="toggle(c.developer)"
         >
           <span class="rank">{{ i + 1 }}</span>
@@ -126,7 +151,10 @@ const llm = computed(() => {
             {{ shortName(c.developer).charAt(0).toUpperCase() }}
           </span>
           <span class="dev-info">
-            <span class="dev-name" :title="c.developer">{{ shortName(c.developer) }}</span>
+            <span class="dev-name-row">
+              <span class="dev-name" :title="c.developer">{{ shortName(c.developer) }}</span>
+              <span v-if="c.developer === closer" class="closed-chip">✓ cerró este</span>
+            </span>
             <span class="dev-bar-track">
               <span
                 class="dev-bar"
@@ -142,7 +170,11 @@ const llm = computed(() => {
         <!-- Evidencia: el "por qué" -->
         <Transition name="evidence">
           <div v-if="expanded === c.developer" class="evidence">
-            <p class="evidence-label">
+            <p v-if="c.developer === closer && !c.evidence.length" class="evidence-label">
+              Cerró este bug · {{ c.fixed_count }} resuelto{{ c.fixed_count === 1 ? '' : 's' }} en
+              este tópico (capacidad en el tema, no entre los bugs similares).
+            </p>
+            <p v-else class="evidence-label">
               Por qué · {{ c.fixed_count }} bug{{ c.fixed_count === 1 ? '' : 's' }} similar{{
                 c.fixed_count === 1 ? '' : 'es'
               }}
@@ -178,8 +210,8 @@ const llm = computed(() => {
   left: 16px;
   width: 340px;
   max-height: calc(100vh - 116px);
-  background: #161b22;
-  border: 1px solid #30363d;
+  background: var(--c-panel);
+  border: 1px solid var(--c-line2);
   border-radius: 12px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55);
   overflow-y: auto;
@@ -221,13 +253,13 @@ const llm = computed(() => {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--c-tx);
 }
 
 .close-btn {
   background: none;
   border: none;
-  color: #8b949e;
+  color: var(--c-mut);
   font-size: 14px;
   cursor: pointer;
   padding: 3px 7px;
@@ -238,23 +270,98 @@ const llm = computed(() => {
     color 0.15s;
 }
 .close-btn:hover {
-  background: #21262d;
-  color: #e2e8f0;
+  background: var(--c-line);
+  color: var(--c-tx);
 }
 
 .subtitle {
   margin: 0;
   font-size: 11px;
-  color: #8b949e;
+  color: var(--c-mut);
   line-height: 1.5;
 }
 .subtitle strong {
-  color: #c9d1d9;
+  color: var(--c-tx2);
 }
 
 .divider {
   height: 1px;
-  background: #21262d;
+  background: var(--c-line);
+}
+
+/* Banner del closer real, contrastado con la recomendación */
+.closer-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line2);
+  border-left: 3px solid #c084fc;
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.closer-banner.match {
+  border-left-color: #34d399;
+}
+.cb-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--c-tx2);
+}
+.cb-who strong {
+  color: var(--c-tx);
+}
+.cb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c084fc;
+}
+.closer-banner.match .cb-dot {
+  background: #34d399;
+}
+.cb-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--c-mut);
+  background: var(--c-panel);
+  border: 1px solid var(--c-line2);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.cb-tag.ok {
+  color: #34d399;
+  border-color: #1e4d3a;
+}
+.cb-tag.warn {
+  color: #fbbf24;
+  border-color: #5b4720;
+}
+
+.dev-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.closed-chip {
+  font-size: 8.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.12);
+  border: 1px solid rgba(192, 132, 252, 0.3);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dev-row.is-closer {
+  background: rgba(192, 132, 252, 0.06);
 }
 
 .ranking {
@@ -277,15 +384,15 @@ const llm = computed(() => {
   transition: background 0.15s;
 }
 .dev-row:hover {
-  background: #1c2030;
+  background: var(--c-hover);
 }
 .dev-row.open {
-  background: #1c2030;
+  background: var(--c-hover);
 }
 
 .rank {
   font-size: 11px;
-  color: #6b7280;
+  color: var(--c-dim);
   font-weight: 700;
   text-align: center;
 }
@@ -299,7 +406,7 @@ const llm = computed(() => {
   justify-content: center;
   font-size: 11px;
   font-weight: 700;
-  color: #0d1117;
+  color: var(--c-bg);
 }
 
 .dev-info {
@@ -311,7 +418,7 @@ const llm = computed(() => {
 
 .dev-name {
   font-size: 12px;
-  color: #c9d1d9;
+  color: var(--c-tx2);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -321,7 +428,7 @@ const llm = computed(() => {
 
 .dev-bar-track {
   height: 5px;
-  background: #21262d;
+  background: var(--c-line);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -339,7 +446,7 @@ const llm = computed(() => {
 .dev-score {
   font-size: 11px;
   font-weight: 700;
-  color: #8b949e;
+  color: var(--c-mut);
   text-align: right;
 }
 .dev-score.top {
@@ -348,7 +455,7 @@ const llm = computed(() => {
 
 .chevron {
   font-size: 14px;
-  color: #6b7280;
+  color: var(--c-dim);
   transition: transform 0.2s;
   text-align: center;
 }
@@ -367,7 +474,7 @@ const llm = computed(() => {
 .evidence-label {
   margin: 0 0 4px;
   font-size: 10px;
-  color: #6b7280;
+  color: var(--c-dim);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   font-weight: 700;
@@ -379,8 +486,8 @@ const llm = computed(() => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  background: #0d1117;
-  border: 1px solid #21262d;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
   border-radius: 6px;
   padding: 5px 8px;
   cursor: pointer;
@@ -391,7 +498,7 @@ const llm = computed(() => {
 }
 .evidence-item:hover {
   border-color: #6366f1;
-  background: #161b22;
+  background: var(--c-panel);
 }
 
 .ev-id {
@@ -401,7 +508,7 @@ const llm = computed(() => {
 }
 .ev-summary {
   font-size: 11px;
-  color: #c9d1d9;
+  color: var(--c-tx2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -414,7 +521,7 @@ const llm = computed(() => {
 
 .empty {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--c-dim);
   line-height: 1.6;
   font-style: italic;
 }
@@ -453,17 +560,17 @@ const llm = computed(() => {
 .llm-sim {
   font-size: 9px;
   font-weight: 700;
-  color: #6b7280;
+  color: var(--c-dim);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  border: 1px solid #30363d;
+  border: 1px solid var(--c-line2);
   border-radius: 999px;
   padding: 1px 6px;
 }
 .llm-headline {
   margin: 0;
   font-size: 12px;
-  color: #e2e8f0;
+  color: var(--c-tx);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -482,7 +589,7 @@ const llm = computed(() => {
 .llm-conf {
   margin: 2px 0 0;
   font-size: 10px;
-  color: #8b949e;
+  color: var(--c-mut);
 }
 .llm-conf strong {
   color: #a5b4fc;

@@ -27,12 +27,17 @@ const scaled = computed(() =>
       color: wordColor(w.word),
     })),
 )
+// Con un bug seleccionado, una palabra filtra sus comentarios; pero si el bug
+// NO tiene comentarios, en su lugar resalta en el grafo los bugs cercanos que
+// contienen ese término (búsqueda) — así el clic nunca cae en un modal vacío.
+const filtersComments = computed(() => (store.selectedBug?.comment_count ?? 0) > 0)
+
 const activeWord = computed(() => {
-  return store.selectedBug ? store.commentFilterWord : store.searchQuery
+  return store.selectedBug && filtersComments.value ? store.commentFilterWord : store.searchQuery
 })
 
 function handleWordClick(word: string) {
-  if (store.selectedBug) {
+  if (store.selectedBug && filtersComments.value) {
     store.commentFilterWord = store.commentFilterWord === word ? null : word
   } else {
     store.searchQuery = store.searchQuery === word ? '' : word
@@ -69,9 +74,9 @@ function handleWordClick(word: string) {
       :title="
         activeWord === item.word
           ? 'Quitar filtro'
-          : store.selectedBug
+          : store.selectedBug && filtersComments
             ? `Filtrar comentarios por: ${item.word} (${item.count})`
-            : `Buscar en el grafo: ${item.word} (${item.count})`
+            : `Resaltar bugs cercanos con: ${item.word} (${item.count})`
       "
       @mouseenter="store.hoveredWord = { word: item.word, color: item.color }"
       @mouseleave="store.hoveredWord = null"
@@ -101,7 +106,7 @@ function handleWordClick(word: string) {
 }
 
 .empty {
-  color: #4a5568;
+  color: var(--c-dim2);
   font-size: 13px;
 }
 </style>

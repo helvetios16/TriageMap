@@ -1,15 +1,29 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import type Graph from 'graphology'
 import Sigma from 'sigma'
 import { useGraphStore } from '@/stores/graph'
-import { clusterColor } from '@/utils/colors'
+import { clusterColor, graphColors } from '@/utils/colors'
+import { useTheme } from '@/composables/useTheme'
 
 const store = useGraphStore()
+const { isLight } = useTheme()
+// Paleta del lienzo según el tema. Los reducers la leen en cada refresh, así que
+// basta refrescar Sigma al cambiar de tema para que adopte los colores nuevos.
+const palette = computed(() => graphColors(isLight.value))
 
 const props = defineProps<{
   graph: Graph
+  // Modo del lienzo. Como ahora el mapa y el panel del cluster se muestran a la
+  // vez, cada instancia necesita su propio modo (no el global store.viewMode):
+  //  · 'map'     → nube de clusters (realce/atenuado por cluster)
+  //  · 'cluster' → grafo interno del cluster (realce por vecinos del árbol)
+  mode?: 'map' | 'cluster'
 }>()
+
+const mode = computed<'map' | 'cluster'>(
+  () => props.mode ?? (store.viewMode === 'clusters' ? 'map' : 'cluster'),
+)
 
 const emit = defineEmits<{
   clickNode: [key: string]
@@ -32,7 +46,7 @@ function updateOverlay() {
   const lines: OLine[] = []
   const nodes: ONode[] = []
   if (renderer) {
-    if (store.viewMode === 'cluster' && store.selectedBug) {
+    if (mode.value === 'cluster' && store.selectedBug) {
       // Dentro del cluster: bug seleccionado → sus vecinos del ÁRBOL.
       const selKey = String(store.selectedBug.bug_id)
       if (props.graph.hasNode(selKey)) {
@@ -47,7 +61,7 @@ function updateOverlay() {
         }
       }
     } else if (
-      store.viewMode === 'clusters' &&
+      mode.value === 'map' &&
       store.primaryCluster != null &&
       store.highlightedClusters.size
     ) {
@@ -83,9 +97,9 @@ function initSigma() {
     maxCameraRatio: 20,
     labelFont: 'Inter, sans-serif',
     labelSize: 11,
-    labelColor: { color: '#e2e8f0' },
-    defaultEdgeColor: 'rgba(150,160,255,0.12)',
-    defaultNodeColor: '#6366f1',
+    labelColor: { color: palette.value.label },
+    defaultEdgeColor: palette.value.edge,
+    defaultNodeColor: palette.value.node,
     renderEdgeLabels: false,
     renderLabels: false,
     allowInvalidContainer: true,
@@ -111,19 +125,19 @@ function initSigma() {
             } else if (props.graph.areNeighbors(node, hoveredNode.value)) {
               res.size = data.size * 1.15
             } else {
-              res.color = 'rgba(40, 50, 70, 0.25)'
+              res.color = palette.value.dim(0.25)
               res.label = null
             }
           } else if (store.hoveredKeyword) {
             const nodeKeywords = (data.keywords || '')
-              .split(',')
+              .split(/[;,]/)
               .map((k: string) => k.trim().toLowerCase())
             const targetKw = store.hoveredKeyword.toLowerCase()
             if (nodeKeywords.includes(targetKw)) {
               res.size = data.size * 1.3
               res.highlighted = true
             } else {
-              res.color = 'rgba(40, 50, 70, 0.25)'
+              res.color = palette.value.dim(0.25)
               res.label = null
             }
           } else {
@@ -131,38 +145,38 @@ function initSigma() {
             res.highlighted = true
           }
         } else {
-          res.color = 'rgba(40, 50, 70, 0.25)' // Dim unmatched nodes
+          res.color = palette.value.dim(0.25) // Dim unmatched nodes
           res.label = null
         }
       } else if (store.hoveredKeyword) {
         const nodeKeywords = (data.keywords || '')
-          .split(',')
+          .split(/[;,]/)
           .map((k: string) => k.trim().toLowerCase())
         const targetKw = store.hoveredKeyword.toLowerCase()
         if (nodeKeywords.includes(targetKw)) {
           res.size = data.size * 1.3
           res.highlighted = true
         } else {
-          res.color = 'rgba(40, 50, 70, 0.25)' // Dim unmatched nodes
+          res.color = palette.value.dim(0.25) // Dim unmatched nodes
           res.label = null
         }
       } else if (hoveredNode.value) {
         if (node === hoveredNode.value) {
           res.highlighted = true
           res.size = data.size * 1.4
-        } else if (store.viewMode === 'clusters') {
+        } else if (mode.value === 'map') {
           // Vista de clusters: sin aristas → no atenuar, todos visibles
         } else if (props.graph.areNeighbors(node, hoveredNode.value)) {
           res.size = data.size * 1.15
           res.highlighted = false
         } else {
-          res.color = 'rgba(40, 50, 70, 0.25)' // Dim unconnected nodes
+          res.color = palette.value.dim(0.25) // Dim unconnected nodes
           res.label = null // Hide labels for unconnected nodes
         }
       }
       // Mapa: realce de clusters. El GRUPO (hover de una rama del árbol) tiene
       // prioridad; si no, el cluster primario + cercanos (clic en el árbol).
-      if (store.viewMode === 'clusters' && !store.searchQuery) {
+      if (mode.value === 'map' && !store.searchQuery) {
         const cid = (data as any).cluster_id
         if (store.groupClusters.size) {
           if (store.groupClusters.has(cid)) {
@@ -170,7 +184,7 @@ function initSigma() {
             res.highlighted = true
             res.zIndex = 18
           } else {
-            res.color = 'rgba(40, 50, 70, 0.08)'
+            res.color = palette.value.dim(0.08)
           }
         } else if (store.highlightedClusters.size) {
           if (cid === store.primaryCluster) {
@@ -181,15 +195,32 @@ function initSigma() {
             res.size = (data.size || 2) * 1.4
             res.zIndex = 12
           } else {
-            res.color = 'rgba(40, 50, 70, 0.10)'
+            res.color = palette.value.dim(0.1)
           }
+        }
+      }
+
+      // Cluster: filtro por estado. Colorea los que coinciden (verde=abierto,
+      // morado=cerrado) y atenúa el resto. Inactivo si hay búsqueda o bug abierto.
+      if (
+        mode.value === 'cluster' &&
+        store.statusFilter !== 'all' &&
+        !store.searchQuery &&
+        !store.selectedBug
+      ) {
+        const st = (data as any).status || ''
+        if (st === store.statusFilter) {
+          res.color = store.statusFilter === 'open' ? '#34d399' : '#c084fc'
+        } else {
+          res.color = palette.value.dim(0.12)
+          res.label = null
         }
       }
 
       // Cluster: al SELECCIONAR un bug, resaltar sus vecinos SEGÚN EL ÁRBOL
       // (dendrograma, distancia cofenética) — no según las aristas del grafo.
       if (
-        store.viewMode === 'cluster' &&
+        mode.value === 'cluster' &&
         store.selectedBug &&
         !hoveredNode.value &&
         !store.searchQuery &&
@@ -199,7 +230,7 @@ function initSigma() {
           res.size = (data.size || 4) * 1.6
           res.highlighted = true
         } else {
-          res.color = 'rgba(40, 50, 70, 0.18)'
+          res.color = palette.value.dim(0.18)
           res.label = null
         }
       }
@@ -208,7 +239,7 @@ function initSigma() {
       if (store.selectedBug && node === String(store.selectedBug.bug_id)) {
         res.size = (data.size || 4) * 2.8
         res.highlighted = true
-        res.color = '#ffffff'
+        res.color = palette.value.selected
         res.zIndex = 30
       }
       return res
@@ -221,7 +252,7 @@ function initSigma() {
         const extremities = props.graph.extremities(edge)
         if (extremities.includes(hoveredNode.value)) {
           res.size = 1.8
-          res.color = '#6366f1' // High contrast theme color
+          res.color = palette.value.edgeHi // arista resaltada (según tema)
           res.zIndex = 10
         } else {
           res.hidden = true // Hide other edges
@@ -238,25 +269,38 @@ function initSigma() {
     emit('hoverNode', node)
     // En el mapa semántico (≈196K nodos) refrescar en cada hover es carísimo;
     // el resaltado de vecinos solo aplica a la vista de un cluster.
-    if (store.viewMode === 'cluster') renderer?.refresh()
+    if (mode.value === 'cluster') renderer?.refresh()
   })
   renderer.on('leaveNode', () => {
     hoveredNode.value = null
     emit('hoverNode', null)
-    if (store.viewMode === 'cluster') renderer?.refresh()
+    if (mode.value === 'cluster') renderer?.refresh()
   })
   // Mantener las líneas sincronizadas con cada render (pan/zoom/refresh)
   renderer.on('afterRender', updateOverlay)
 }
 
+// ¿El contenedor ya tiene un tamaño real? El panel del cluster se monta dentro de
+// una transición, así que en el primer frame puede medir 0×0. Construir Sigma ahí
+// hace que autoajuste el grafo contra un tamaño inválido y quede descolocado
+// (arriba-izquierda, tamaño tipo ventana). Diferimos la construcción hasta tener tamaño.
+function hasSize() {
+  return !!container.value && container.value.offsetWidth > 0 && container.value.offsetHeight > 0
+}
+function syncSigma() {
+  if (!hasSize()) return // aún sin layout → lo hará el ResizeObserver cuando llegue el tamaño
+  if (!renderer) initSigma() // primer tamaño válido → construye y autoajusta bien
+  else {
+    renderer.resize()
+    renderer.refresh()
+  }
+}
+
 onMounted(() => {
-  initSigma()
-  // El canvas cambia de ancho al abrir el inspector / ocultar el árbol → reproyectar
-  resizeObserver = new ResizeObserver(() => {
-    renderer?.resize()
-    renderer?.refresh()
-  })
+  // El canvas cambia de tamaño al montar el panel / abrir el inspector / ocultar el árbol.
+  resizeObserver = new ResizeObserver(() => syncSigma())
   if (container.value) resizeObserver.observe(container.value)
+  syncSigma() // si ya tiene tamaño, construye ya; si no, espera al observer
 })
 onUnmounted(() => {
   resizeObserver?.disconnect()
@@ -267,7 +311,15 @@ onUnmounted(() => {
 
 watch(
   () => props.graph,
-  () => initSigma(),
+  () => {
+    // Sigma se ata al grafo al construirse → hay que reconstruir. Si el contenedor
+    // todavía no tiene tamaño, se reconstruirá cuando el ResizeObserver lo reporte.
+    if (hasSize()) initSigma()
+    else {
+      renderer?.kill()
+      renderer = null
+    }
+  },
 )
 watch(
   () => store.hoveredKeyword,
@@ -280,6 +332,10 @@ watch(
   () => {
     renderer?.refresh()
   },
+)
+watch(
+  () => store.statusFilter,
+  () => renderer?.refresh(),
 )
 function focusOn(key: string, ratio: number) {
   if (!renderer) return
@@ -295,7 +351,7 @@ watch(
   () => store.selectedBug?.bug_id,
   (bid) => {
     renderer?.refresh()
-    if (bid != null && store.viewMode === 'cluster') focusOn(String(bid), 0.35)
+    if (bid != null && mode.value === 'cluster') focusOn(String(bid), 0.35)
   },
 )
 
@@ -319,6 +375,16 @@ watch(
   () => renderer?.refresh(),
   { deep: true },
 )
+
+// Cambio de tema (claro/oscuro): actualizar ajustes "globales" de Sigma (que no
+// pasan por los reducers) y refrescar para que los reducers relean la paleta.
+watch(isLight, () => {
+  if (!renderer) return
+  renderer.setSetting('labelColor', { color: palette.value.label })
+  renderer.setSetting('defaultEdgeColor', palette.value.edge)
+  renderer.setSetting('defaultNodeColor', palette.value.node)
+  renderer.refresh()
+})
 </script>
 
 <template>
@@ -350,7 +416,7 @@ watch(
 .graph-canvas {
   width: 100%;
   height: 100%;
-  background: #0d1117;
+  background: var(--c-canvas);
 }
 .tree-links {
   position: absolute;
@@ -367,7 +433,7 @@ watch(
   stroke-linecap: round;
 }
 .tree-links circle {
-  stroke: #0d1117;
+  stroke: var(--c-canvas);
   stroke-width: 2;
 }
 .tree-links circle.primary {
@@ -378,7 +444,7 @@ watch(
   fill: #cbd5e1;
   font: 11px Inter, system-ui, sans-serif;
   paint-order: stroke;
-  stroke: #0d1117;
+  stroke: var(--c-canvas);
   stroke-width: 3px;
 }
 .tree-links text.primary {

@@ -8,6 +8,9 @@ import {
   type WordCount,
   type TfidfTerm,
   type BugComment,
+  type TimelineEvent,
+  type ClusterActivity,
+  type ClusterCollaboration,
   type TriageRecommendation,
   type SemanticPoints,
   type Dendrogram,
@@ -27,6 +30,15 @@ export const useGraphStore = defineStore('graph', () => {
   const dendrogram = ref<Dendrogram | null>(null)
   const authorWordcloud = ref<WordCount[]>([])
   const comments = ref<BugComment[]>([])
+  const timeline = ref<TimelineEvent[]>([])
+  // Vista del centro: grafo del cluster ↔ red de colaboración de devs (paper Twitter/X)
+  const centerView = ref<'cluster' | 'collab'>('cluster')
+  const activity = ref<ClusterActivity | null>(null)
+  const collaboration = ref<ClusterCollaboration | null>(null)
+  const collabLoading = ref(false)
+  const selectedDev = ref<string | null>(null)
+  // Filtro de estado en el grafo del cluster: todos / abiertos / cerrados
+  const statusFilter = ref<'all' | 'open' | 'closed'>('all')
   const hoveredWord = ref<{ word: string; color: string } | null>(null)
   const commentFilterWord = ref<string | null>(null)
   const hoveredKeyword = ref<string | null>(null)
@@ -80,6 +92,10 @@ export const useGraphStore = defineStore('graph', () => {
         clusters.value = cls
       }
       viewMode.value = 'clusters'
+      centerView.value = 'cluster'
+      activity.value = null
+      collaboration.value = null
+      selectedDev.value = null
       clusterGraph.value = null
       clusterWordcloud.value = []
       dendrogram.value = null
@@ -102,7 +118,7 @@ export const useGraphStore = defineStore('graph', () => {
     searchQuery.value = ''
     try {
       selectedClusterId.value = id
-      const [graph, wc, dendro] = await Promise.all([
+      const [graph, wc, dendro, act] = await Promise.all([
         api.getCluster(id),
         // Nube del cluster por c-TF-IDF (términos distintivos); si no hay tablas v2,
         // cae a la nube de frecuencia cruda.
@@ -111,11 +127,17 @@ export const useGraphStore = defineStore('graph', () => {
           .then((ts) => ts.map((t) => ({ word: t.word, count: t.weight })))
           .catch(() => api.getClusterWordcloud(id)),
         api.getDendrogram(id).catch(() => null),
+        api.getClusterActivity(id).catch(() => null),
       ])
       clusterGraph.value = graph
       clusterWordcloud.value = wc
       dendrogram.value = dendro
+      activity.value = act
       viewMode.value = 'cluster'
+      centerView.value = 'cluster'
+      collaboration.value = null
+      selectedDev.value = null
+      statusFilter.value = 'all'
       selectedBug.value = null
       wordcloud.value = []
       authorWordcloud.value = []
@@ -132,21 +154,24 @@ export const useGraphStore = defineStore('graph', () => {
     loading.value = true
     error.value = null
     comments.value = []
+    timeline.value = []
     commentFilterWord.value = null
     hoveredKeyword.value = null
     try {
-      const [bug, wc, authorWc, feats, recs] = await Promise.all([
+      const [bug, wc, authorWc, feats, recs, tl] = await Promise.all([
         api.getBug(id),
         api.getWordcloud(id),
         api.getAuthorWordcloud(id).catch(() => []),
         api.getFeatures(id),
         api.getRecommendations(id),
+        api.getTimeline(id).catch(() => []),
       ])
       selectedBug.value = bug
       wordcloud.value = wc
       authorWordcloud.value = authorWc
       features.value = feats
       recommendations.value = recs
+      timeline.value = tl
     } catch {
       error.value = `Error cargando bug ${id}`
     } finally {
@@ -200,6 +225,14 @@ export const useGraphStore = defineStore('graph', () => {
       }
     }
     if (rep) requestFocus(rep, 0.18)
+  }
+
+  // Al abrir un cluster, el mapa pasa a ser un minimapa de contexto: solo se
+  // resalta el cluster activo y se atenúa el resto. NO se hace zoom de cámara
+  // (en un overview se quiere ver el mapa completo con el cluster destacado).
+  function spotlightCluster(id: number) {
+    primaryCluster.value = id
+    highlightedClusters.value = new Set([id])
   }
 
   function clearClusterFocus() {
@@ -256,6 +289,24 @@ export const useGraphStore = defineStore('graph', () => {
     return new Set(dists.slice(0, TREE_NEIGHBORS_K).map((x) => x.bug))
   })
 
+  // Centro: alternar grafo del cluster ↔ red de colaboración (carga perezosa)
+  async function setCenterView(v: 'cluster' | 'collab') {
+    centerView.value = v
+    if (v === 'collab' && !collaboration.value && selectedClusterId.value != null) {
+      collabLoading.value = true
+      try {
+        collaboration.value = await api.getClusterCollaboration(selectedClusterId.value)
+      } catch {
+        error.value = 'Error cargando la red de colaboración'
+      } finally {
+        collabLoading.value = false
+      }
+    }
+  }
+  function selectDev(login: string | null) {
+    selectedDev.value = login
+  }
+
   function clearSelectedBug() {
     selectedBug.value = null
     wordcloud.value = []
@@ -263,6 +314,7 @@ export const useGraphStore = defineStore('graph', () => {
     features.value = []
     recommendations.value = null
     comments.value = []
+    timeline.value = []
     commentFilterWord.value = null
     hoveredKeyword.value = null
   }
@@ -279,6 +331,15 @@ export const useGraphStore = defineStore('graph', () => {
     dendrogram,
     authorWordcloud,
     comments,
+    timeline,
+    centerView,
+    activity,
+    collaboration,
+    collabLoading,
+    selectedDev,
+    statusFilter,
+    setCenterView,
+    selectDev,
     commentsLoading,
     hoveredWord,
     commentFilterWord,
@@ -303,6 +364,7 @@ export const useGraphStore = defineStore('graph', () => {
     clearSelectedBug,
     loadClusterPreview,
     focusCluster,
+    spotlightCluster,
     clearClusterFocus,
     requestFocus,
   }
