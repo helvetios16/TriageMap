@@ -3,9 +3,10 @@ import sqlite3
 from pathlib import Path
 from typing import Generator
 
-# DB configurable por env (BUGSREPO_DB) para servir distintos datasets
-# (p. ej. la DB de muestra v2) sin tocar la de producción.
-_default = Path(__file__).parent.parent / "db" / "bugsrepo.db"
+# Dataset por defecto: la ventana OpenJ9 2020-2024 (db/openj9_window.db).
+# Configurable por env (BUGSREPO_DB) para servir otros datasets
+# (p. ej. Mozilla Bugzilla en db/bugsrepo.db) sin tocar el default.
+_default = Path(__file__).parent.parent / "db" / "openj9_window.db"
 DB_PATH = Path(os.environ.get("BUGSREPO_DB", _default))
 
 
