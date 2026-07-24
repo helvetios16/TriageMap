@@ -78,9 +78,38 @@ de cierres es una línea base **fuerte** (top-1 32.6%), muy por encima del azar
 Tests: `uv run python -m evaluation.tests.test_recommender` (invariante temporal
 sin leakage + s_d > baselines).
 
+## Fase 6 — validez de constructo de la etiqueta `closer` (hecho)
+
+`label_validation.py` reúne evidencia para pesar las dos lecturas de la etiqueta
+(competencia técnica vs. autoridad administrativa de cierre).
+
+```bash
+cd backend && uv run python -m evaluation.label_validation
+# -> evaluation/results/label_validation.json
+```
+
+| Señal | Valor | Lee hacia |
+|---|---|---|
+| Concentración de cierres | Gini 0.876; top-1 (pshipton) 35.5%; top-5 59% | **autoridad** |
+| Rol del cerrador | 46% MEMBER, 50% CONTRIBUTOR, 4% NONE | mixto |
+| Cierres silenciosos (no comentó su issue) | 23.5% | mayoría **competencia**, cola administrativa |
+| Cerrador ≠ asignatario | 77.5% (de esos, 48% el cerrador es MEMBER) | mixto |
+| Cierres ligados a commit | 2.2% | señal escasa |
+| Sin cerrador (MNAR) | 1681; 1640 **siguen abiertas** | missingness no aleatoria |
+| Near-dup que cruza el corte temporal | 1 issue; 0 con mismo cerrador | **sin fuga** por duplicados |
+
+Lectura: la evidencia es **mixta**. Los cierres están muy concentrados en pocos
+mantenedores (autoridad), pero la mayoría de los cerradores participan
+técnicamente en su issue (76.5% comentó) y la mitad son CONTRIBUTORs
+(competencia). La etiqueta es un proxy **defendible pero ruidoso** de
+competencia, no una medida pura, lo que respalda el párrafo de "dos lecturas" de
+la Discusión. Además, el near-dup temporal despreciable confirma que los números
+de la Fase 5 no vienen de duplicados. El ~30% sin cerrador son issues aún
+abiertas (survivorship), a reconocer como limitación.
+
+Tests: `uv run python -m evaluation.tests.test_label_validation`.
+
 ## Siguientes fases
 
-- **Fase 6** — validación de la etiqueta `closer` vs. una señal independiente de
-  resolución (autor del PR/commit).
 - **Fase 7** — agrupamiento (AMI además de NMI/ARI, spherical k-means) y
   coherencia local con métrica independiente del árbol.

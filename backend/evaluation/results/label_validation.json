@@ -1,0 +1,50 @@
+{
+  "concentration": {
+    "n_closed_with_closer": 3837,
+    "n_distinct_closers": 144,
+    "gini": 0.876,
+    "norm_entropy": 0.574,
+    "top1_share": 0.355,
+    "top5_share": 0.592,
+    "top1_closer": [
+      "pshipton",
+      1362
+    ]
+  },
+  "close_role_share": {
+    "MEMBER": 0.462,
+    "CONTRIBUTOR": 0.497,
+    "NONE": 0.039,
+    "UNKNOWN": 0.001
+  },
+  "silent_closes": {
+    "silent_closes": 900,
+    "engaged_closes": 2937,
+    "silent_rate": 0.235
+  },
+  "closer_vs_assignee": {
+    "with_explicit_assignee": 1084,
+    "closer_differs_from_assignee": 840,
+    "differ_rate": 0.775,
+    "of_those_closer_is_member_rate": 0.483
+  },
+  "commit_vs_manual": {
+    "commit_linked_closes": 84,
+    "manual_closes": 3753,
+    "commit_linked_rate": 0.022
+  },
+  "missing_closer_mnar": {
+    "n_without_closer": 1681,
+    "state_reason": {
+      "null": 1654,
+      "reopened": 27
+    },
+    "still_open_no_close_event": 1640
+  },
+  "near_dup_temporal": {
+    "threshold": 0.95,
+    "test_with_pool_near_dup": 1,
+    "test_with_same_closer_near_dup": 0,
+    "same_closer_near_dup_rate": 0.0
+  }
+}
