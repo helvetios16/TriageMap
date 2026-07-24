@@ -1,12 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-
-// Restaura el tema guardado (oscuro por defecto). El toggle vive en el topbar.
-onMounted(() => {
-  if (localStorage.getItem('triagemap-theme') === 'light') {
-    document.documentElement.classList.add('light')
-  }
-})
+// El tema (claro por defecto) se aplica en index.html antes del primer render
+// para evitar parpadeo. El toggle vive en el topbar (useTheme).
 </script>
 
 <template>
