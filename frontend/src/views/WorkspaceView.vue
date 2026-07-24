@@ -103,6 +103,25 @@ const statusCounts = computed(() => {
   return { open, closed, all: nodes.length }
 })
 
+// Componentes presentes en el cluster activo, con conteo, para el filtro por
+// subsistema (solo se listan los que realmente aparecen acá, no los 16 globales).
+const componentCounts = computed(() => {
+  const nodes = store.clusterGraph?.nodes ?? []
+  const tally = new Map<string, number>()
+  for (const n of nodes) {
+    const c = n.component
+    if (!c) continue
+    tally.set(c, (tally.get(c) ?? 0) + 1)
+  }
+  return [...tally.entries()].sort((a, b) => b[1] - a[1])
+})
+function toggleComponentFilter(name: string) {
+  const s = new Set(store.componentFilter)
+  if (s.has(name)) s.delete(name)
+  else s.add(name)
+  store.componentFilter = s
+}
+
 // ── Navegación in-place (sin cambiar de página) ───────────────────────────────
 // El mapa de clusters NUNCA se desmonta: abrir un cluster solo lo resalta en el
 // mapa (resto atenuado) y abre el panel lateral con su detalle.
@@ -394,6 +413,19 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                   ● Cerrados <b>{{ statusCounts.closed }}</b>
                 </button>
               </div>
+
+              <!-- Filtro por componente/subsistema (solo grafo del cluster) -->
+              <div v-if="store.centerView === 'cluster' && componentCounts.length > 1" class="component-filter">
+                <button
+                  v-for="[name, count] in componentCounts"
+                  :key="name"
+                  :class="{ on: store.componentFilter.has(name) }"
+                  :title="`Filtrar por ${name}`"
+                  @click="toggleComponentFilter(name)"
+                >
+                  {{ name }} <b>{{ count }}</b>
+                </button>
+              </div>
             </div>
             <section v-if="store.selectedBug" class="center-detail">
               <BugDetail @close="closeBug" />
@@ -604,6 +636,24 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .status-filter button.open.on { background: rgba(52, 211, 153, 0.14); color: #34d399; }
 .status-filter button.closed.on { background: rgba(192, 132, 252, 0.14); color: #c084fc; }
 .status-filter button.on:not(.open):not(.closed) { background: var(--c-hover); color: var(--c-tx2); }
+
+/* Filtro por componente, debajo del filtro de estado. Multi-selección (AND con
+   el de estado): cada pill se prende/apaga sin excluir a las demás. */
+.component-filter {
+  position: absolute; top: 46px; left: 10px; z-index: 6; max-width: calc(100% - 20px);
+  display: flex; flex-wrap: wrap; gap: 4px;
+  background: var(--c-panel-a); border: 1px solid var(--c-line2); border-radius: 8px;
+  padding: 3px; backdrop-filter: blur(4px);
+}
+.component-filter button {
+  background: none; border: none; color: var(--c-mut); font-size: 11px; cursor: pointer;
+  padding: 4px 9px; border-radius: 6px; transition: color 0.15s, background 0.15s;
+  display: flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.component-filter button b { color: var(--c-tx2); font-weight: 700; }
+.component-filter button:hover { background: var(--c-hover); color: var(--c-tx2); }
+.component-filter button.on { background: rgba(99, 102, 241, 0.16); color: #818cf8; }
+.component-filter button.on b { color: #818cf8; }
 .center-detail { flex: 1; min-height: 0; border-top: 1px solid var(--c-line2); overflow: hidden; }
 .fill { width: 100%; height: 100%; }
 

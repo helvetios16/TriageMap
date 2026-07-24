@@ -39,6 +39,8 @@ export const useGraphStore = defineStore('graph', () => {
   const selectedDev = ref<string | null>(null)
   // Filtro de estado en el grafo del cluster: todos / abiertos / cerrados
   const statusFilter = ref<'all' | 'open' | 'closed'>('all')
+  // Filtro por componente/subsistema en el grafo del cluster: vacío = todos
+  const componentFilter = ref<Set<string>>(new Set())
   const hoveredWord = ref<{ word: string; color: string } | null>(null)
   const commentFilterWord = ref<string | null>(null)
   const hoveredKeyword = ref<string | null>(null)
@@ -138,6 +140,7 @@ export const useGraphStore = defineStore('graph', () => {
       collaboration.value = null
       selectedDev.value = null
       statusFilter.value = 'all'
+      componentFilter.value = new Set()
       selectedBug.value = null
       wordcloud.value = []
       authorWordcloud.value = []
@@ -338,6 +341,7 @@ export const useGraphStore = defineStore('graph', () => {
     collabLoading,
     selectedDev,
     statusFilter,
+    componentFilter,
     setCenterView,
     selectDev,
     commentsLoading,

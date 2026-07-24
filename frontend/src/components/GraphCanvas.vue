@@ -311,20 +311,25 @@ function initSigma() {
         }
       }
 
-      // Cluster: filtro por estado. Colorea los que coinciden (verde=abierto,
-      // morado=cerrado) y atenúa el resto. Inactivo si hay búsqueda o bug abierto.
+      // Cluster: filtros por estado y componente (AND si ambos activos). Colorea
+      // los que coinciden con el estado (verde=abierto, morado=cerrado) y atenúa
+      // los que no pasan alguno de los dos. Inactivo si hay búsqueda o bug abierto.
       if (
         mode.value === 'cluster' &&
-        store.statusFilter !== 'all' &&
+        (store.statusFilter !== 'all' || store.componentFilter.size > 0) &&
         !store.searchQuery &&
         !store.selectedBug
       ) {
         const st = (data as any).status || ''
-        if (st === store.statusFilter) {
-          res.color = store.statusFilter === 'open' ? '#34d399' : '#c084fc'
+        const comp = (data as any).component || ''
+        const statusOk = store.statusFilter === 'all' || st === store.statusFilter
+        const compOk = store.componentFilter.size === 0 || store.componentFilter.has(comp)
+        if (statusOk && compOk) {
+          if (store.statusFilter !== 'all') res.color = store.statusFilter === 'open' ? '#34d399' : '#c084fc'
         } else {
           res.color = palette.value.dim(0.12)
           res.label = null
+          keepBorderWhenDim = true
         }
       }
 
@@ -455,6 +460,11 @@ watch(
 watch(
   () => store.statusFilter,
   () => renderer?.refresh(),
+)
+watch(
+  () => store.componentFilter,
+  () => renderer?.refresh(),
+  { deep: true },
 )
 function focusOn(key: string, ratio: number) {
   if (!renderer) return
