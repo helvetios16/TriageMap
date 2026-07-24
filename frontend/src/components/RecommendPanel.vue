@@ -38,9 +38,9 @@ function fmtMonth(iso: string | null): string | null {
   return d.toLocaleDateString('es', { month: 'short', year: 'numeric' })
 }
 
-// Resumen "del LLM" — SIMULADO: se redacta localmente a partir del ranking real,
-// sin llamar a ningún modelo. Convierte scores + evidencia en una narrativa auditable.
-const llm = computed(() => {
+// Síntesis en prosa del top-1: convierte scores + evidencia en una narrativa
+// auditable, redactada localmente a partir del ranking real (sin modelo de por medio).
+const summary = computed(() => {
   const cs = candidates.value
   const top = cs[0]
   if (!top) return null
@@ -124,18 +124,15 @@ const llm = computed(() => {
       </span>
     </div>
 
-    <!-- Resumen del LLM (simulado) -->
-    <div v-if="llm" class="llm">
-      <div class="llm-head">
-        <span class="llm-badge">✦ Resumen del LLM</span>
-        <span class="llm-sim" title="Salida simulada — no se llamó a ningún modelo">simulado</span>
-      </div>
-      <p class="llm-headline">{{ llm.headline }}</p>
-      <ul class="llm-reasons">
-        <li v-for="(r, i) in llm.reasons" :key="i">{{ r }}</li>
+    <!-- Síntesis en prosa del top-1, derivada del ranking (sin modelo de por medio) -->
+    <div v-if="summary" class="summary-card">
+      <span class="summary-label">Resumen</span>
+      <p class="summary-headline">{{ summary.headline }}</p>
+      <ul class="summary-reasons">
+        <li v-for="(r, i) in summary.reasons" :key="i">{{ r }}</li>
       </ul>
-      <p class="llm-conf">
-        Confianza estimada: <strong>{{ llm.confidence }}</strong>
+      <p class="summary-conf">
+        Confianza estimada: <strong>{{ summary.confidence }}</strong>
       </p>
     </div>
 
@@ -537,8 +534,8 @@ const llm = computed(() => {
   opacity: 0;
 }
 
-/* Resumen del LLM (simulado) */
-.llm {
+/* Síntesis en prosa del top-1 */
+.summary-card {
   border: 1px solid #2d3553;
   background: linear-gradient(180deg, rgba(99, 102, 241, 0.1), rgba(99, 102, 241, 0.03));
   border-radius: 10px;
@@ -547,53 +544,38 @@ const llm = computed(() => {
   flex-direction: column;
   gap: 6px;
 }
-.llm-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.llm-badge {
+.summary-label {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.4px;
   color: #a5b4fc;
   text-transform: uppercase;
 }
-.llm-sim {
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--c-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border: 1px solid var(--c-line2);
-  border-radius: 999px;
-  padding: 1px 6px;
-}
-.llm-headline {
+.summary-headline {
   margin: 0;
   font-size: 12px;
   color: var(--c-tx);
   font-weight: 600;
   line-height: 1.5;
 }
-.llm-reasons {
+.summary-reasons {
   margin: 2px 0 0;
   padding-left: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.llm-reasons li {
+.summary-reasons li {
   font-size: 11px;
   color: #b6c2cf;
   line-height: 1.5;
 }
-.llm-conf {
+.summary-conf {
   margin: 2px 0 0;
   font-size: 10px;
   color: var(--c-mut);
 }
-.llm-conf strong {
+.summary-conf strong {
   color: #a5b4fc;
   text-transform: capitalize;
 }
