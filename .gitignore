@@ -1,7 +1,23 @@
+# macOS / editores
 .DS_Store
-.antigravitycli
+*.swp
+*~
 
-# Datos locales
+# Herramientas locales / asistentes de IA
+.antigravitycli
+.claude/
+CLAUDE.md
+
+# Entornos y dependencias (respaldo de los .gitignore por subproyecto)
+**/node_modules/
+**/.venv/
+**/__pycache__/
+**/dist/
+*.pyc
+
+# Datos locales pesados (regenerables por el pipeline)
 backend/data/*.parquet
 backend/db/*.db
 
+# Logs
+*.log
