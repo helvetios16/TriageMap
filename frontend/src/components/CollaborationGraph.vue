@@ -3,8 +3,10 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import Graph from 'graphology'
 import forceAtlas2 from 'graphology-layout-forceatlas2'
 import Sigma from 'sigma'
+import { createNodeBorderProgram } from '@sigma/node-border'
 import { useGraphStore } from '@/stores/graph'
 import { graphColors } from '@/utils/colors'
+import { blobPath, hexToRgba } from '@/utils/blobs'
 import { useTheme } from '@/composables/useTheme'
 import type { CollabNode, CollabEdge } from '@/api'
 
@@ -15,16 +17,40 @@ const container = ref<HTMLElement>()
 let renderer: Sigma | null = null
 let ro: ResizeObserver | null = null
 
+// Halos de CONTENCIÓN por rol (mismo mecanismo que la Vista de cluster, pero
+// agrupando por rol en vez de por subgrupo del dendrograma): reutiliza el color
+// de rol ya establecido en la leyenda, solo que translúcido, para no introducir
+// una segunda paleta que el usuario deba aprender.
+interface Blob { path: string; color: string }
+const containmentBlobs = ref<Blob[]>([])
+const MIN_MEMBERS_FOR_CONTAINMENT = 3
+type RoleGroup = 'member' | 'contributor' | 'collaborator' | 'external'
+function roleGroup(role: string | null): RoleGroup {
+  if (role === 'MEMBER' || role === 'OWNER') return 'member'
+  if (role === 'CONTRIBUTOR') return 'contributor'
+  if (role === 'COLLABORATOR') return 'collaborator'
+  return 'external'
+}
+const ROLE_GROUP_REPR: Record<RoleGroup, string | null> = {
+  member: 'MEMBER',
+  contributor: 'CONTRIBUTOR',
+  collaborator: 'COLLABORATOR',
+  external: null,
+}
+
 const hover = ref<{ x: number; y: number; html: string } | null>(null)
 // Las aristas se ocultan por defecto; solo se muestran las del nodo en hover o
 // el dev seleccionado (red más limpia, exploración bajo demanda).
 const hoveredNode = ref<string | null>(null)
 
+// Colores de rol según el tema: en claro se usan variantes más oscuras/saturadas,
+// porque los tonos claros (ámbar, verde y gris) casi no contrastan con el canvas claro.
 function roleColor(role: string | null): string {
-  if (role === 'MEMBER' || role === 'OWNER') return '#34d399'
-  if (role === 'CONTRIBUTOR') return '#60a5fa'
-  if (role === 'COLLABORATOR') return '#fbbf24'
-  return '#8b949e'
+  const light = isLight.value
+  if (role === 'MEMBER' || role === 'OWNER') return light ? '#059669' : '#34d399'
+  if (role === 'CONTRIBUTOR') return light ? '#2563eb' : '#60a5fa'
+  if (role === 'COLLABORATOR') return light ? '#d97706' : '#fbbf24'
+  return light ? '#64748b' : '#8b949e'
 }
 
 function build(): Graph {
@@ -63,6 +89,25 @@ function init() {
   if (container.value.offsetWidth === 0 || container.value.offsetHeight === 0) return
   renderer?.kill()
   const g = build()
+
+  function updateContainment() {
+    const blobs: Blob[] = []
+    if (renderer && g.order >= MIN_MEMBERS_FOR_CONTAINMENT) {
+      const byGroup = new Map<RoleGroup, { x: number; y: number }[]>()
+      g.forEachNode((node, attrs) => {
+        const grp = roleGroup(attrs.role ?? null)
+        const p = renderer!.graphToViewport({ x: attrs.x as number, y: attrs.y as number })
+        if (!byGroup.has(grp)) byGroup.set(grp, [])
+        byGroup.get(grp)!.push(p)
+      })
+      for (const [grp, pts] of byGroup) {
+        const path = blobPath(pts, 22)
+        if (path) blobs.push({ path, color: hexToRgba(roleColor(ROLE_GROUP_REPR[grp]), isLight.value ? 0.14 : 0.12) })
+      }
+    }
+    containmentBlobs.value = blobs
+  }
+
   renderer = new Sigma(g, container.value, {
     minCameraRatio: 0.08,
     maxCameraRatio: 12,
@@ -71,8 +116,25 @@ function init() {
     labelColor: { color: palette.value.label },
     labelRenderedSizeThreshold: 9,
     defaultEdgeColor: palette.value.edge,
+    // Nodos con anillo de contraste para que sean perceptibles sobre el canvas.
+    defaultNodeType: 'bordered',
+    nodeProgramClasses: {
+      bordered: createNodeBorderProgram({
+        borders: [
+          {
+            size: { value: 1.4, mode: 'pixels' },
+            color: { attribute: 'borderColor', defaultValue: palette.value.label },
+          },
+          { size: { fill: true }, color: { attribute: 'color' } },
+        ],
+      }),
+    },
     nodeReducer: (node, data) => {
       const res = { ...data }
+      // Recolor base según el tema en cada refresh (el color horneado en build() no
+      // basta: al alternar tema se refresca sin reconstruir para no recolocar nodos).
+      res.color = roleColor(data.role)
+      res.borderColor = palette.value.label // anillo de contraste por defecto
       const focus = hoveredNode.value ?? store.selectedDev
       if (focus) {
         if (node === focus) {
@@ -81,6 +143,7 @@ function init() {
           res.zIndex = 10
         } else if (!g.areNeighbors(node, focus)) {
           res.color = palette.value.dim(0.25)
+          res.borderColor = res.color // atenuado: borde = relleno, sin resaltar
           res.label = ''
         }
       }
@@ -126,6 +189,8 @@ function init() {
   renderer.getMouseCaptor().on('mousemovebody', (e: { x: number; y: number }) => {
     if (hover.value) hover.value = { ...hover.value, x: e.x, y: e.y }
   })
+  // Mantener los halos sincronizados con cada render (pan/zoom/refresh)
+  renderer.on('afterRender', updateContainment)
 }
 
 onMounted(() => {
@@ -159,6 +224,9 @@ watch(isLight, () => {
 <template>
   <div class="collab">
     <div v-if="store.collabLoading" class="overlay">Cargando red de colaboración…</div>
+    <svg v-if="containmentBlobs.length" class="containment-layer">
+      <path v-for="(b, i) in containmentBlobs" :key="'blob' + i" :d="b.path" :fill="b.color" />
+    </svg>
     <div ref="container" class="canvas" />
     <div
       v-if="hover"
@@ -167,9 +235,9 @@ watch(isLight, () => {
       v-html="hover.html"
     />
     <div class="leg">
-      <span><i style="background:#34d399" />miembro</span>
-      <span><i style="background:#60a5fa" />contribuidor</span>
-      <span><i style="background:#8b949e" />externo</span>
+      <span><i :style="{ background: roleColor('MEMBER') }" />miembro</span>
+      <span><i :style="{ background: roleColor('CONTRIBUTOR') }" />contribuidor</span>
+      <span><i :style="{ background: roleColor(null) }" />externo</span>
       <span class="hint">tamaño = actividad · hover/clic en un dev para ver sus conexiones</span>
     </div>
   </div>
@@ -181,11 +249,25 @@ watch(isLight, () => {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* El fondo vive acá, no en .canvas, para que la capa de contención (detrás
+     del canvas de Sigma pero delante del fondo) se vea a través del canvas
+     transparente. */
+  background: var(--c-canvas);
 }
 .canvas {
+  position: relative;
   width: 100%;
   height: 100%;
-  background: var(--c-canvas);
+  background: transparent;
+  z-index: 1;
+}
+.containment-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 .overlay {
   position: absolute;
@@ -216,6 +298,7 @@ watch(isLight, () => {
   position: absolute;
   bottom: 8px;
   left: 10px;
+  z-index: 2;
   display: flex;
   gap: 12px;
   flex-wrap: wrap;

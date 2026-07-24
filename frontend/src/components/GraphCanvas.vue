@@ -2,9 +2,12 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import type Graph from 'graphology'
 import Sigma from 'sigma'
+import { createNodeBorderProgram } from '@sigma/node-border'
 import { useGraphStore } from '@/stores/graph'
-import { clusterColor, graphColors } from '@/utils/colors'
+import { clusterColor, graphColors, subgroupRgba } from '@/utils/colors'
+import { blobPath } from '@/utils/blobs'
 import { useTheme } from '@/composables/useTheme'
+import type { DendroFlatNode } from '@/api'
 
 const store = useGraphStore()
 const { isLight } = useTheme()
@@ -31,6 +34,11 @@ const emit = defineEmits<{
   hoverNode: [key: string | null]
 }>()
 
+// Umbral para activar el programa de nodo con borde también en el mapa: por
+// debajo de esto (p. ej. OpenJ9, ~5.5K puntos) el costo del segundo trazo por
+// nodo es despreciable; por encima (Mozilla, ~196K) se prefiere 'circle' simple.
+const MAP_BORDER_POINT_LIMIT = 20_000
+
 const container = ref<HTMLElement>()
 const hoveredNode = ref<string | null>(null)
 let renderer: Sigma | null = null
@@ -42,9 +50,86 @@ interface ONode { x: number; y: number; r: number; color: string; label: string;
 const overlayLines = ref<OLine[]>([])
 const overlayNodes = ref<ONode[]>([])
 
+// Halos de CONTENCIÓN por subgrupo del dendrograma (vista de cluster): el layout
+// por fuerzas separa mucho los subgrupos débilmente conectados ("islas"); el halo
+// hace legible el agrupamiento sin depender de cuán cerca o lejos queden en el
+// plano. Se dibujan DETRÁS del grafo (ver .containment-layer más abajo).
+interface Blob { path: string; color: string }
+const containmentBlobs = ref<Blob[]>([])
+const MIN_LEAVES_FOR_CONTAINMENT = 8
+
+// Corta el árbol en `k` subgrupos removiendo las k-1 fusiones de mayor altura
+// (el mismo criterio que un corte fcluster estándar), y devuelve los bug_id
+// hoja de cada subgrupo resultante.
+function cutDendrogram(nodes: DendroFlatNode[], k: number): number[][] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const children = new Map<number, number[]>()
+  let root: number | null = null
+  for (const n of nodes) {
+    if (n.parent == null) root = n.id
+    else {
+      if (!children.has(n.parent)) children.set(n.parent, [])
+      children.get(n.parent)!.push(n.id)
+    }
+  }
+  if (root == null) return []
+  const isLeaf = (id: number) => !children.has(id)
+  const roots = [root]
+  while (roots.length < k) {
+    let bestIdx = -1
+    let bestHeight = -Infinity
+    for (let i = 0; i < roots.length; i++) {
+      if (isLeaf(roots[i]!)) continue
+      const h = byId.get(roots[i]!)?.height ?? -Infinity
+      if (h > bestHeight) {
+        bestHeight = h
+        bestIdx = i
+      }
+    }
+    if (bestIdx === -1) break // ya no quedan nodos internos que subdividir
+    const kids = children.get(roots[bestIdx]!) ?? []
+    roots.splice(bestIdx, 1, ...kids)
+  }
+  return roots.map((r) => {
+    const leaves: number[] = []
+    const stack = [r]
+    while (stack.length) {
+      const id = stack.pop() as number
+      const node = byId.get(id)
+      if (!node) continue
+      if (node.bug_id != null) leaves.push(node.bug_id)
+      const kids = children.get(id)
+      if (kids) stack.push(...kids)
+    }
+    return leaves
+  })
+}
+
+function updateContainment() {
+  const blobs: Blob[] = []
+  const dendro = store.dendrogram
+  if (renderer && mode.value === 'cluster' && dendro && dendro.n_leaves >= MIN_LEAVES_FOR_CONTAINMENT) {
+    const k = Math.min(6, Math.max(2, Math.round(Math.sqrt(dendro.n_leaves) / 1.5)))
+    const groups = cutDendrogram(dendro.nodes, k)
+    groups.forEach((leafBugIds, gi) => {
+      const pts: { x: number; y: number }[] = []
+      for (const bid of leafBugIds) {
+        const key = String(bid)
+        if (!props.graph.hasNode(key)) continue
+        const a = props.graph.getNodeAttributes(key)
+        pts.push(renderer!.graphToViewport({ x: a.x as number, y: a.y as number }))
+      }
+      const path = blobPath(pts, 20)
+      if (path) blobs.push({ path, color: subgroupRgba(gi, isLight.value ? 0.16 : 0.14) })
+    })
+  }
+  containmentBlobs.value = blobs
+}
+
 function updateOverlay() {
   const lines: OLine[] = []
   const nodes: ONode[] = []
+  updateContainment()
   if (renderer) {
     if (mode.value === 'cluster' && store.selectedBug) {
       // Dentro del cluster: bug seleccionado → sus vecinos del ÁRBOL.
@@ -92,6 +177,10 @@ function initSigma() {
   if (!container.value) return
   renderer?.kill()
   hoveredNode.value = null // evita que un nodo "hover" obsoleto atenúe el grafo nuevo
+  // Nodos con anillo de contraste (borderColor por nodo) para que sean perceptibles
+  // sobre el canvas sin depender del matiz del relleno. Siempre en la vista de
+  // cluster; en el mapa solo si el dataset activo es chico (ver MAP_BORDER_POINT_LIMIT).
+  const useBordered = mode.value === 'cluster' || props.graph.order <= MAP_BORDER_POINT_LIMIT
   renderer = new Sigma(props.graph, container.value, {
     minCameraRatio: 0.05,
     maxCameraRatio: 20,
@@ -100,6 +189,20 @@ function initSigma() {
     labelColor: { color: palette.value.label },
     defaultEdgeColor: palette.value.edge,
     defaultNodeColor: palette.value.node,
+    defaultNodeType: useBordered ? 'bordered' : 'circle',
+    nodeProgramClasses: useBordered
+      ? {
+          bordered: createNodeBorderProgram({
+            borders: [
+              {
+                size: { value: 1.4, mode: 'pixels' },
+                color: { attribute: 'borderColor', defaultValue: palette.value.label },
+              },
+              { size: { fill: true }, color: { attribute: 'color' } },
+            ],
+          }),
+        }
+      : undefined,
     renderEdgeLabels: false,
     renderLabels: false,
     allowInvalidContainer: true,
@@ -107,6 +210,12 @@ function initSigma() {
     defaultDrawNodeHover: () => {},
     nodeReducer: (node, data) => {
       const res = { ...data }
+      // Anillo de contraste por defecto (se desactiva más abajo en nodos atenuados).
+      res.borderColor = palette.value.label
+      // La mayoría de los atenuados funden su borde con el relleno (ver más abajo);
+      // los no-relacionados con el bug seleccionado son la excepción: conservan el
+      // anillo para seguir siendo perceptibles aunque su relleno se apague.
+      let keepBorderWhenDim = false
       if (store.searchQuery) {
         const query = store.searchQuery.toLowerCase().trim()
         const matchId = String(node).includes(query)
@@ -185,6 +294,7 @@ function initSigma() {
             res.zIndex = 18
           } else {
             res.color = palette.value.dim(0.08)
+            keepBorderWhenDim = true
           }
         } else if (store.highlightedClusters.size) {
           if (cid === store.primaryCluster) {
@@ -196,6 +306,7 @@ function initSigma() {
             res.zIndex = 12
           } else {
             res.color = palette.value.dim(0.1)
+            keepBorderWhenDim = true
           }
         }
       }
@@ -232,6 +343,7 @@ function initSigma() {
         } else {
           res.color = palette.value.dim(0.18)
           res.label = null
+          keepBorderWhenDim = true
         }
       }
 
@@ -241,6 +353,13 @@ function initSigma() {
         res.highlighted = true
         res.color = palette.value.selected
         res.zIndex = 30
+      }
+      // Nodo atenuado (relleno rgba semitransparente): el borde iguala al relleno
+      // para que no resalte por encima de los activos, salvo cuando el atenuado es
+      // por no-relación con el bug seleccionado: ahí se conserva el anillo para
+      // que el nodo siga siendo visible como existente, solo que no relacionado.
+      if (typeof res.color === 'string' && res.color.startsWith('rgba(') && !keepBorderWhenDim) {
+        res.borderColor = res.color
       }
       return res
     },
@@ -389,6 +508,9 @@ watch(isLight, () => {
 
 <template>
   <div class="graph-wrap">
+    <svg v-if="containmentBlobs.length" class="containment-layer">
+      <path v-for="(b, i) in containmentBlobs" :key="'blob' + i" :d="b.path" :fill="b.color" />
+    </svg>
     <div ref="container" class="graph-canvas" />
     <svg v-if="overlayLines.length || overlayNodes.length" class="tree-links">
       <line
@@ -412,11 +534,25 @@ watch(isLight, () => {
   position: relative;
   width: 100%;
   height: 100%;
+  /* El fondo vive acá (no en .graph-canvas) para que la capa de contención,
+     detrás del canvas de Sigma pero delante del fondo, se alcance a ver a
+     través del canvas transparente. */
+  background: var(--c-canvas);
 }
 .graph-canvas {
+  position: relative;
   width: 100%;
   height: 100%;
-  background: var(--c-canvas);
+  background: transparent;
+  z-index: 1;
+}
+.containment-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 .tree-links {
   position: absolute;

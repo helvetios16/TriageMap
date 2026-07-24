@@ -3,8 +3,10 @@ import { themeIsLight } from '@/composables/useTheme'
 
 // Luminosidad de los colores de cluster según el tema: en modo claro se bajan
 // (sobre fondos claros los pasteles al 68% quedan lavados / con poco contraste).
+// En claro se usa un valor más oscuro (40) para garantizar contraste de los nodos
+// contra el canvas claro, sea cual sea el matiz del cluster.
 const CLUSTER_L_DARK = 68
-const CLUSTER_L_LIGHT = 46
+const CLUSTER_L_LIGHT = 40
 
 // Sigma (WebGL) NO parsea hsl() → devolvemos hex.
 export function hslToHex(h: number, s: number, l: number): string {
@@ -30,6 +32,20 @@ export function clusterRgba(id: number, alpha: number): string {
   const h = (id * 137.508) % 360
   const s = 0.78
   const l = themeIsLight.value ? CLUSTER_L_LIGHT / 100 : 0.66
+  const k = (n: number) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))))
+  return `rgba(${f(0)},${f(8)},${f(4)},${alpha})`
+}
+
+// Color por SUBGRUPO del dendrograma dentro de un cluster (halos de contención en
+// la vista de cluster). Ángulo dorado con offset de +40° para no coincidir con el
+// matiz que clusterColor/clusterRgba asignarían al propio cluster (todos los nodos
+// de la vista comparten un solo cluster, así que no hay ambigüedad de lectura).
+export function subgroupRgba(index: number, alpha: number): string {
+  const h = (index * 137.508 + 40) % 360
+  const s = 0.55
+  const l = themeIsLight.value ? 0.5 : 0.62
   const k = (n: number) => (n + h / 30) % 12
   const a = s * Math.min(l, 1 - l)
   const f = (n: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))))
