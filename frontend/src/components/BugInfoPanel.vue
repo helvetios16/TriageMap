@@ -68,6 +68,16 @@ function reasonLabel(reason?: string | null): string | null {
   }
   return m[reason] ?? reason
 }
+// Tiempo de resolución: cambia de unidad según la magnitud (horas/días/meses/años),
+// igual que se lee en el paper (p. ej. "1 435 días (3.9 años)").
+function fmtDuration(days?: number | null): string | null {
+  if (days == null) return null
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))} h`
+  if (days < 60) return `${Math.round(days)} d`
+  const months = days / 30.44
+  if (months < 24) return `${months.toFixed(1)} meses`
+  return `${(days / 365.25).toFixed(1)} años`
+}
 // Asignados: lista múltiple si la hay; si no, el asignado principal
 const assigneeList = computed(() => {
   const a = props.bug.assignees ?? []
@@ -130,6 +140,10 @@ const assigneeList = computed(() => {
       <div v-if="reasonLabel(bug.state_reason)" class="chip">
         <em>Motivo</em>
         <span class="badge default">{{ reasonLabel(bug.state_reason) }}</span>
+      </div>
+      <div v-if="fmtDuration(bug.ttr_days)" class="chip" title="Tiempo de resolución: de apertura a cierre">
+        <em>Resuelto en</em>
+        <span class="badge default">{{ fmtDuration(bug.ttr_days) }}</span>
       </div>
     </div>
 
