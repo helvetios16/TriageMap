@@ -14,11 +14,12 @@ const considered = computed(() => props.recommendation?.considered ?? 0)
 
 // Realidad del bug: quién lo cerró (ground truth) y si está cerrado. Permite
 // CONTRASTAR la recomendación con quien realmente lo resolvió.
-const closer = computed(() => store.selectedBug?.closer ?? null)
+// Contraste con el ground truth: el cerrador real llega APARTE del ranking s_d
+// (campo actual_closer del endpoint), con su posición real y su capacidad en el
+// tópico. No se inyecta en `candidates`, que es la recomendación pura.
+const actualCloser = computed(() => props.recommendation?.actual_closer ?? null)
+const closer = computed(() => actualCloser.value?.developer ?? store.selectedBug?.closer ?? null)
 const isClosed = computed(() => (store.selectedBug?.status ?? '').toLowerCase() === 'closed')
-const closerRank = computed(() =>
-  closer.value ? candidates.value.findIndex((c) => c.developer === closer.value) : -1,
-)
 
 function toggle(dev: string) {
   expanded.value = expanded.value === dev ? null : dev
@@ -109,13 +110,18 @@ const llm = computed(() => {
     </p>
 
     <!-- Realidad del bug: quién lo cerró, contrastado con la recomendación -->
-    <div v-if="closer" class="closer-banner" :class="{ match: closerRank === 0 }">
+    <div v-if="actualCloser" class="closer-banner" :class="{ match: actualCloser.rank === 1 }">
       <span class="cb-who">
-        <span class="cb-dot" /> Lo cerró <strong>{{ shortName(closer) }}</strong>
+        <span class="cb-dot" /> Lo cerró <strong>{{ shortName(actualCloser.developer) }}</strong>
       </span>
-      <span v-if="closerRank === 0" class="cb-tag ok">✓ es el recomendado #1</span>
-      <span v-else-if="closerRank > 0" class="cb-tag">está en el ranking · #{{ closerRank + 1 }}</span>
-      <span v-else class="cb-tag warn">no está en el ranking</span>
+      <span v-if="actualCloser.rank === 1" class="cb-tag ok">✓ es el recomendado #1</span>
+      <span v-else-if="actualCloser.rank" class="cb-tag">
+        está en el ranking · #{{ actualCloser.rank }}
+      </span>
+      <span v-else class="cb-tag warn">
+        no salió por incidencias similares · cierra el
+        {{ Math.round(actualCloser.cluster_share * 100) }}% del tópico
+      </span>
     </div>
 
     <!-- Resumen del LLM (simulado) -->
@@ -170,11 +176,7 @@ const llm = computed(() => {
         <!-- Evidencia: el "por qué" -->
         <Transition name="evidence">
           <div v-if="expanded === c.developer" class="evidence">
-            <p v-if="c.developer === closer && !c.evidence.length" class="evidence-label">
-              Cerró este bug · {{ c.fixed_count }} resuelto{{ c.fixed_count === 1 ? '' : 's' }} en
-              este tópico (capacidad en el tema, no entre los bugs similares).
-            </p>
-            <p v-else class="evidence-label">
+            <p class="evidence-label">
               Por qué · {{ c.fixed_count }} bug{{ c.fixed_count === 1 ? '' : 's' }} similar{{
                 c.fixed_count === 1 ? '' : 'es'
               }}

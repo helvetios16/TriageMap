@@ -114,10 +114,20 @@ export interface RecommendedDev {
   evidence: RecEvidence[]
 }
 
+// Cerrador real (ground truth), aparte del ranking, para el contraste.
+export interface ActualCloser {
+  developer: string
+  rank: number | null // posición 1-based en el ranking s_d completo; null si sin evidencia
+  in_top_k: boolean
+  cluster_share: number // cuota de cierres del cerrador en el cluster
+  cluster_closed: number
+}
+
 export interface TriageRecommendation {
   bug_id: number
   considered: number
   candidates: RecommendedDev[]
+  actual_closer?: ActualCloser | null
 }
 
 export interface ClusterPreview {

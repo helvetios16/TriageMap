@@ -110,10 +110,24 @@ class RecommendedDev(BaseModel):
     evidence: list[RecEvidence]
 
 
+class ActualCloser(BaseModel):
+    """Cerrador real de una incidencia ya cerrada, para el contraste retrospectivo.
+
+    Es un dato de auditoría, NO una recomendación: va aparte de `candidates`
+    (que es el ranking s_d puro) para no mezclar la predicción con el ground truth.
+    """
+    developer: str
+    rank: int | None       # posición 1-based en el ranking s_d completo; None si sin evidencia
+    in_top_k: bool         # ¿aparece entre los k candidatos recomendados?
+    cluster_share: float   # cuota de cierres del cerrador en el cluster (capacidad en el tópico)
+    cluster_closed: int    # nº de cierres del cerrador en el cluster
+
+
 class TriageRecommendation(BaseModel):
     bug_id: int
     considered: int    # nº de bugs similares FIXED con assignee
     candidates: list[RecommendedDev]
+    actual_closer: ActualCloser | None = None  # contraste (solo incidencias cerradas)
 
 
 @router.get("/{bug_id}", response_model=BugDetail)
@@ -268,7 +282,8 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
             {"bug_id": bid, "summary": summary, "similarity": round(float(sim), 3), "last_change_time": t}
         )
 
-    ranked = sorted(agg.items(), key=lambda kv: kv[1]["score"], reverse=True)[:k]
+    full_ranked = sorted(agg.items(), key=lambda kv: kv[1]["score"], reverse=True)
+    ranked = full_ranked[:k]
     top_score = ranked[0][1]["score"] or 1.0
     candidates = [
         {
@@ -281,37 +296,42 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
         for dev, a in ranked
     ]
 
-    # Garantizar que el closer REAL del bug figure en el ranking (la verdad de
-    # quién lo resolvió). Si ya está, no se duplica; si no cerró bugs similares,
-    # entra al final con score 0 ---presente, no necesariamente primero.
+    # Contraste retrospectivo: el cerrador REAL (ground truth), aparte del ranking.
+    # NO se inyecta en `candidates` (eso mezclaría la predicción con la verdad y
+    # sería incoherente con la evaluación); se reporta su posición en el ranking
+    # s_d y su capacidad en el tópico. Solo aplica a incidencias ya cerradas.
+    actual_closer = None
     if has_extra:
         cl = db.execute("SELECT closer FROM bug_extra WHERE bug_id = ?", (bug_id,)).fetchone()
         closer = (cl["closer"] or "").strip() if cl else ""
         if closer and closer.lower() not in NOBODY and "[bot]" not in closer.lower():
-            if closer not in {c["developer"] for c in candidates}:
-                # Valor = su CAPACIDAD en este tópico: cuota de cierres del cluster
-                # (no quedó en la evidencia de bugs similares, pero sí resuelve el tema).
-                crow = db.execute("SELECT cluster_id FROM bugs WHERE bug_id = ?", (bug_id,)).fetchone()
-                cid = crow["cluster_id"] if crow else None
-                n_closed, share = 0, 0.0
-                if cid is not None:
-                    n_closed = db.execute(
-                        "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
-                        "WHERE b.cluster_id = ? AND e.closer = ?",
-                        (cid, closer),
-                    ).fetchone()[0]
-                    total = db.execute(
-                        "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
-                        "WHERE b.cluster_id = ? AND e.closer IS NOT NULL AND e.closer <> ''",
-                        (cid,),
-                    ).fetchone()[0]
-                    share = round(n_closed / total, 3) if total else 0.0
-                candidates.append(
-                    {"developer": closer, "score": share, "raw_score": float(n_closed),
-                     "fixed_count": n_closed, "evidence": []}
-                )
+            order = [dev for dev, _ in full_ranked]
+            rank = order.index(closer) + 1 if closer in agg else None
+            crow = db.execute("SELECT cluster_id FROM bugs WHERE bug_id = ?", (bug_id,)).fetchone()
+            cid = crow["cluster_id"] if crow else None
+            n_closed, share = 0, 0.0
+            if cid is not None:
+                n_closed = db.execute(
+                    "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
+                    "WHERE b.cluster_id = ? AND e.closer = ?",
+                    (cid, closer),
+                ).fetchone()[0]
+                total = db.execute(
+                    "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
+                    "WHERE b.cluster_id = ? AND e.closer IS NOT NULL AND e.closer <> ''",
+                    (cid,),
+                ).fetchone()[0]
+                share = round(n_closed / total, 3) if total else 0.0
+            actual_closer = {
+                "developer": closer,
+                "rank": rank,
+                "in_top_k": rank is not None and rank <= k,
+                "cluster_share": share,
+                "cluster_closed": n_closed,
+            }
 
-    return {"bug_id": bug_id, "considered": len(supporting), "candidates": candidates}
+    return {"bug_id": bug_id, "considered": len(supporting),
+            "candidates": candidates, "actual_closer": actual_closer}
 
 
 @router.get("/{bug_id}/neighbors", response_model=list[BugNeighbor])
