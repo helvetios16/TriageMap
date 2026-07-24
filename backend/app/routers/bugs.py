@@ -32,6 +32,10 @@ def _has_table(db: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
+def _has_col(db: sqlite3.Connection, table: str, col: str) -> bool:
+    return any(r["name"] == col for r in db.execute(f"PRAGMA table_info({table})").fetchall())
+
+
 class BugDetail(BaseModel):
     bug_id: int
     summary: str
@@ -53,6 +57,14 @@ class BugDetail(BaseModel):
     creator: str | None = None
     assigned_to: str | None = None
     description: str | None = None
+    # Señales de GitHub (tabla bug_extra; None en datasets sin ellas, p.ej. Mozilla)
+    author_assoc: str | None = None   # rol del reporter: MEMBER / CONTRIBUTOR / NONE
+    closer: str | None = None         # quién cerró el issue (ground truth)
+    state_reason: str | None = None   # completed / not_planned / reopened / duplicate
+    ttr_days: float | None = None     # tiempo de resolución (días)
+    reactions: int | None = None      # reacciones al issue
+    milestone: str | None = None
+    assignees: list[str] = []         # asignados múltiples (issue_assignees)
 
 
 class BugNeighbor(BaseModel):
@@ -66,6 +78,16 @@ class BugComment(BaseModel):
     creator: str | None
     time: str | None
     text: str | None
+    role: str | None = None       # author_assoc en GitHub: MEMBER / CONTRIBUTOR / NONE...
+    reactions: int | None = None  # nº de reacciones (👍 etc.) al comentario
+
+
+class TimelineEvent(BaseModel):
+    ts: str
+    kind: str               # opened/assigned/unassigned/reopened/closed/labeled/unlabeled
+    actor: str | None       # quién ejecutó la acción
+    subject: str | None     # a quién se (des)asignó (assigned/unassigned)
+    detail: str | None      # label_name (labeled/unlabeled) o commit (closed)
 
 
 class TfidfTerm(BaseModel):
@@ -107,16 +129,52 @@ def get_bug(bug_id: int, db: DB):
     if row is None:
         raise HTTPException(status_code=404, detail="Bug not found")
 
-    return dict(row)
+    result = dict(row)
+    # Enriquecer con las señales de GitHub si el dataset las trae (aditivo)
+    if _has_table(db, "bug_extra"):
+        er = db.execute(
+            "SELECT author_assoc, closer, state_reason, ttr_days, reactions, milestone "
+            "FROM bug_extra WHERE bug_id = ?",
+            (bug_id,),
+        ).fetchone()
+        if er is not None:
+            result.update(dict(er))
+    if _has_table(db, "issue_assignees"):
+        result["assignees"] = [
+            r["login"]
+            for r in db.execute(
+                "SELECT login FROM issue_assignees WHERE bug_id = ?", (bug_id,)
+            ).fetchall()
+        ]
+    return result
 
 
 @router.get("/{bug_id}/comments", response_model=list[BugComment])
 def get_comments(bug_id: int, db: DB):
-    # Datasets sin tabla de comentarios (p. ej. OpenJ9, solo título+cuerpo) → lista vacía
+    # Datasets sin tabla de comentarios → lista vacía
     if not _has_table(db, "comments"):
         return []
+    # role/reactions solo existen en el export de GitHub (no en Mozilla) → defensivo
+    role = "author_assoc AS role" if _has_col(db, "comments", "author_assoc") else "NULL AS role"
+    react = "reactions" if _has_col(db, "comments", "reactions") else "NULL AS reactions"
     rows = db.execute(
-        "SELECT id, creator, time, text FROM comments WHERE bug_id = ? ORDER BY time ASC",
+        f"SELECT id, creator, time, text, {role}, {react} "
+        "FROM comments WHERE bug_id = ? ORDER BY time ASC",
+        (bug_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.get("/{bug_id}/timeline", response_model=list[TimelineEvent])
+def get_timeline(bug_id: int, db: DB):
+    """El "issue tale": eventos del ciclo de vida del bug en orden cronológico
+    (apertura, cadena de (re)asignaciones = bug tossing, reaperturas, cierre, y
+    cambios de etiqueta). Vacío si el dataset no trae la tabla bug_timeline."""
+    if not _has_table(db, "bug_timeline"):
+        return []
+    rows = db.execute(
+        "SELECT ts, kind, actor, subject, detail FROM bug_timeline "
+        "WHERE bug_id = ? ORDER BY ts ASC",
         (bug_id,),
     ).fetchall()
     return [dict(r) for r in rows]
@@ -163,21 +221,28 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
     sim_by_id = {r["nbr"]: r["similarity"] for r in rows}
     ids = list(sim_by_id)
     placeholders = ",".join("?" * len(ids))
+    # Resolutor = closer (ground truth de quién CERRÓ el issue; cobertura 3837 vs
+    # 1084 del assignee y robusto al bug tossing). Si no hay bug_extra (p.ej.
+    # Mozilla) cae al assignee. graph.py/recommend antes agregaba por assignee →
+    # recomendaciones que no cuadraban con el issue en openj9.
+    has_extra = _has_table(db, "bug_extra")
+    closer_sel = "x.closer AS closer" if has_extra else "NULL AS closer"
+    join = "LEFT JOIN bug_extra x ON x.bug_id = b.bug_id" if has_extra else ""
     bugs = db.execute(
-        f"SELECT bug_id, summary, assigned_to, resolution, last_change_time "
-        f"FROM bugs WHERE bug_id IN ({placeholders})",
+        f"SELECT b.bug_id, b.summary, b.assigned_to, b.resolution, b.last_change_time, {closer_sel} "
+        f"FROM bugs b {join} WHERE b.bug_id IN ({placeholders})",
         ids,
     ).fetchall()
 
-    # Bugzilla: solo FIXED. OpenJ9 (sin columna resolution, todo NULL): cualquier
-    # vecino con owner cuenta, pues el split ya son issues resueltas y owner=resolutor.
+    # Bugzilla: solo FIXED. OpenJ9 (sin resolution): cualquier vecino resuelto cuenta.
     has_resolution = any((b["resolution"] or "").strip() for b in bugs)
     supporting = []
     for b in bugs:
         if has_resolution and (b["resolution"] or "").upper() != "FIXED":
             continue
-        dev = (b["assigned_to"] or "").strip()
-        if not dev or dev.lower() in NOBODY:
+        # Preferir el closer (quién resolvió de verdad); fallback al assignee
+        dev = (b["closer"] or b["assigned_to"] or "").strip()
+        if not dev or dev.lower() in NOBODY or "[bot]" in dev.lower():
             continue
         supporting.append((dev, b["bug_id"], b["summary"], sim_by_id[b["bug_id"]], b["last_change_time"]))
 
@@ -215,6 +280,36 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
         }
         for dev, a in ranked
     ]
+
+    # Garantizar que el closer REAL del bug figure en el ranking (la verdad de
+    # quién lo resolvió). Si ya está, no se duplica; si no cerró bugs similares,
+    # entra al final con score 0 ---presente, no necesariamente primero.
+    if has_extra:
+        cl = db.execute("SELECT closer FROM bug_extra WHERE bug_id = ?", (bug_id,)).fetchone()
+        closer = (cl["closer"] or "").strip() if cl else ""
+        if closer and closer.lower() not in NOBODY and "[bot]" not in closer.lower():
+            if closer not in {c["developer"] for c in candidates}:
+                # Valor = su CAPACIDAD en este tópico: cuota de cierres del cluster
+                # (no quedó en la evidencia de bugs similares, pero sí resuelve el tema).
+                crow = db.execute("SELECT cluster_id FROM bugs WHERE bug_id = ?", (bug_id,)).fetchone()
+                cid = crow["cluster_id"] if crow else None
+                n_closed, share = 0, 0.0
+                if cid is not None:
+                    n_closed = db.execute(
+                        "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
+                        "WHERE b.cluster_id = ? AND e.closer = ?",
+                        (cid, closer),
+                    ).fetchone()[0]
+                    total = db.execute(
+                        "SELECT COUNT(*) FROM bug_extra e JOIN bugs b ON b.bug_id = e.bug_id "
+                        "WHERE b.cluster_id = ? AND e.closer IS NOT NULL AND e.closer <> ''",
+                        (cid,),
+                    ).fetchone()[0]
+                    share = round(n_closed / total, 3) if total else 0.0
+                candidates.append(
+                    {"developer": closer, "score": share, "raw_score": float(n_closed),
+                     "fixed_count": n_closed, "evidence": []}
+                )
 
     return {"bug_id": bug_id, "considered": len(supporting), "candidates": candidates}
 
