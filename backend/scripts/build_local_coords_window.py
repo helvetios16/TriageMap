@@ -54,7 +54,10 @@ for cid in sorted(set(labels.tolist())):
     for r in range(n):
         for j in np.argsort(D[r])[:kk]:
             g.add_edge(r, int(j), weight=float(1.0 / (1.0 + D[r, int(j)])))
-    pos = nx.spring_layout(g, weight="weight", seed=SEED, iterations=200)
+    # k más chico que el default (1/sqrt(n)) reduce el radio de reposo global:
+    # comprime todo el layout, incluida la distancia entre subgrupos débilmente
+    # conectados ("islas") que solo sienten repulsión y quedan disparadas lejos.
+    pos = nx.spring_layout(g, weight="weight", seed=SEED, iterations=200, k=0.5 / n**0.5)
     for r in range(n):
         x, y = pos.get(r, (0.0, 0.0))
         coords[int(bug_ids[idxs[r]])] = (float(x), float(y))
