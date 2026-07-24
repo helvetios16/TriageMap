@@ -86,9 +86,17 @@ export interface CollabEdge {
   target: string
   weight: number
 }
+// Reasignación: asignatario nominal != cerrador real del mismo bug (PI3).
+export interface CollabHandoff {
+  assignee: string
+  closer: string
+  count: number
+  bugs: number[]
+}
 export interface ClusterCollaboration {
   nodes: CollabNode[]
   edges: CollabEdge[]
+  handoffs: CollabHandoff[]
 }
 
 export interface TimelineEvent {

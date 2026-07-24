@@ -226,9 +226,17 @@ class CollabEdge(BaseModel):
     weight: int
 
 
+class CollabHandoff(BaseModel):
+    assignee: str
+    closer: str
+    count: int
+    bugs: list[int]
+
+
 class ClusterCollaboration(BaseModel):
     nodes: list[CollabNode]
     edges: list[CollabEdge]
+    handoffs: list[CollabHandoff] = []
 
 
 def _valid_login(login):
@@ -247,6 +255,10 @@ def get_cluster_collaboration(cluster_id: int, db: DB):
     closed_count: dict[str, int] = {}
     # login -> {author_assoc: count}  (para inferir role)
     role_tally: dict[str, dict[str, int]] = {}
+    # bug_id -> closer / set(asignatarios) — para detectar reasignaciones (PI3:
+    # el cerrador real no siempre es quien figuraba como asignatario)
+    bug_closer: dict[int, str] = {}
+    bug_assignees: dict[int, set[str]] = {}
 
     def add(bug_id, login):
         if not _valid_login(login):
@@ -283,6 +295,7 @@ def get_cluster_collaboration(cluster_id: int, db: DB):
             add(bug_id, closer)
             if _valid_login(closer):
                 closed_count[closer] = closed_count.get(closer, 0) + 1
+                bug_closer[bug_id] = closer
 
     # 4. assignees
     if _has_table(db, "issue_assignees"):
@@ -293,6 +306,8 @@ def get_cluster_collaboration(cluster_id: int, db: DB):
             (cluster_id,),
         ).fetchall():
             add(bug_id, login)
+            if _valid_login(login):
+                bug_assignees.setdefault(bug_id, set()).add(login)
 
     # activity = nº de bugs en los que aparece cada login
     for logins in participants.values():
@@ -339,7 +354,26 @@ def get_cluster_collaboration(cluster_id: int, db: DB):
         if w >= 1
     ]
 
-    return {"nodes": nodes, "edges": edges}
+    # Reasignaciones (PI3): asignatario nominal != cerrador real, ambos en el
+    # top set. Una arista dirigida por par (asignatario, cerrador), agregando
+    # todos los bugs del cluster donde se repite ese mismo traspaso.
+    handoff_tally: dict[tuple[str, str], list[int]] = {}
+    for bug_id, assignees in bug_assignees.items():
+        closer = bug_closer.get(bug_id)
+        if not closer or closer not in top_set:
+            continue
+        for assignee in assignees:
+            if assignee == closer or assignee not in top_set:
+                continue
+            key = (assignee, closer)
+            handoff_tally.setdefault(key, []).append(bug_id)
+
+    handoffs = [
+        {"assignee": a, "closer": c, "count": len(bugs), "bugs": sorted(bugs)}
+        for (a, c), bugs in handoff_tally.items()
+    ]
+
+    return {"nodes": nodes, "edges": edges, "handoffs": handoffs}
 
 
 @router.get("/cluster/{cluster_id}", response_model=ClusterGraph)

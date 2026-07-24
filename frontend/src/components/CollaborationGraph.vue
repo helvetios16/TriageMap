@@ -3,12 +3,18 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import Graph from 'graphology'
 import forceAtlas2 from 'graphology-layout-forceatlas2'
 import Sigma from 'sigma'
+import { EdgeArrowProgram } from 'sigma/rendering'
 import { createNodeBorderProgram } from '@sigma/node-border'
 import { useGraphStore } from '@/stores/graph'
 import { graphColors } from '@/utils/colors'
 import { blobPath, hexToRgba } from '@/utils/blobs'
 import { useTheme } from '@/composables/useTheme'
-import type { CollabNode, CollabEdge } from '@/api'
+import type { CollabNode, CollabEdge, CollabHandoff } from '@/api'
+
+// Color de las aristas de REASIGNACIÓN (asignatario nominal != cerrador real,
+// PI3): mismo ámbar que usa BugTimeline.vue para el chip "toss", para que el
+// código de color sea consistente en toda la app.
+const HANDOFF_COLOR = '#fbbf24'
 
 const store = useGraphStore()
 const { isLight } = useTheme()
@@ -54,7 +60,10 @@ function roleColor(role: string | null): string {
 }
 
 function build(): Graph {
-  const g = new Graph({ type: 'undirected', multi: false })
+  // 'mixed' porque conviven dos relaciones distintas: co-participación (no
+  // dirigida, bajo demanda) y reasignación asignatario→cerrador (dirigida,
+  // siempre visible). graphology exige el método explícito en grafos mixtos.
+  const g = new Graph({ type: 'mixed', multi: false })
   const data = store.collaboration
   if (!data) return g
   const maxAct = Math.max(1, ...data.nodes.map((n) => n.activity))
@@ -74,9 +83,21 @@ function build(): Graph {
   })
   const maxW = Math.max(1, ...data.edges.map((e) => e.weight))
   data.edges.forEach((e: CollabEdge) => {
-    if (g.hasNode(e.source) && g.hasNode(e.target) && !g.hasEdge(e.source, e.target)) {
-      g.addEdge(e.source, e.target, { weight: e.weight, size: 0.4 + (e.weight / maxW) * 3 })
+    if (g.hasNode(e.source) && g.hasNode(e.target) && !g.hasUndirectedEdge(e.source, e.target)) {
+      g.addUndirectedEdge(e.source, e.target, { weight: e.weight, size: 0.4 + (e.weight / maxW) * 3 })
     }
+  })
+  ;(data.handoffs ?? []).forEach((h: CollabHandoff) => {
+    if (!g.hasNode(h.assignee) || !g.hasNode(h.closer) || h.assignee === h.closer) return
+    if (g.hasDirectedEdge(h.assignee, h.closer)) return
+    g.addDirectedEdge(h.assignee, h.closer, {
+      type: 'handoff',
+      color: HANDOFF_COLOR,
+      count: h.count,
+      bugs: h.bugs,
+      size: Math.min(1.4 + h.count * 0.8, 5),
+      zIndex: 2,
+    })
   })
   if (g.order > 2) {
     forceAtlas2.assign(g, { iterations: 220, settings: { gravity: 1.4, scalingRatio: 8, barnesHutOptimize: true } })
@@ -129,6 +150,11 @@ function init() {
         ],
       }),
     },
+    // Aristas de reasignación: tipo 'handoff' con flecha (asignatario → cerrador),
+    // distinto del tipo por defecto (línea simple, sin dirección) de co-participación.
+    edgeProgramClasses: {
+      handoff: EdgeArrowProgram,
+    },
     nodeReducer: (node, data) => {
       const res = { ...data }
       // Recolor base según el tema en cada refresh (el color horneado en build() no
@@ -152,7 +178,16 @@ function init() {
     edgeReducer: (edge, data) => {
       const res = { ...data }
       const focus = hoveredNode.value ?? store.selectedDev
-      // Sin foco: red sin aristas. Con foco: solo las aristas de ese nodo.
+      // Reasignación (PI3): siempre visible, es la señal rara y significativa,
+      // no ruido a limpiar como la co-participación bajo demanda.
+      if (data.type === 'handoff') {
+        if (focus && g.extremities(edge).includes(focus)) {
+          res.zIndex = 3
+          res.size = (data.size || 1.4) * 1.6
+        }
+        return res
+      }
+      // Co-participación: sin foco, red sin aristas. Con foco, solo las de ese nodo.
       if (!focus || !g.extremities(edge).includes(focus)) {
         res.hidden = true
       } else {
@@ -182,7 +217,19 @@ function init() {
   })
   renderer.on('enterEdge', ({ edge }) => {
     const [a, b] = g.extremities(edge)
-    const w = g.getEdgeAttribute(edge, 'weight')
+    const attrs = g.getEdgeAttributes(edge)
+    if (attrs.type === 'handoff') {
+      const bugs = (attrs.bugs as number[]) ?? []
+      const shown = bugs.slice(0, 4).map((id) => `#${id}`).join(', ')
+      const more = bugs.length > 4 ? ` … (+${bugs.length - 4})` : ''
+      hover.value = {
+        x: 0,
+        y: 0,
+        html: `<b>${a}</b> asignado → cerró <b>${b}</b><br>${attrs.count} incidencia${attrs.count === 1 ? '' : 's'}: ${shown}${more}`,
+      }
+      return
+    }
+    const w = attrs.weight
     hover.value = { x: 0, y: 0, html: `<b>${a}</b> ↔ <b>${b}</b><br>${w} issues en común` }
   })
   renderer.on('leaveEdge', () => (hover.value = null))
@@ -238,6 +285,7 @@ watch(isLight, () => {
       <span><i :style="{ background: roleColor('MEMBER') }" />miembro</span>
       <span><i :style="{ background: roleColor('CONTRIBUTOR') }" />contribuidor</span>
       <span><i :style="{ background: roleColor(null) }" />externo</span>
+      <span><i class="arrow" />asignado → cerró otro</span>
       <span class="hint">tamaño = actividad · hover/clic en un dev para ver sus conexiones</span>
     </div>
   </div>
@@ -316,6 +364,21 @@ watch(isLight, () => {
   height: 9px;
   border-radius: 50%;
   display: inline-block;
+}
+.leg i.arrow {
+  width: 14px;
+  height: 2px;
+  border-radius: 0;
+  background: v-bind(HANDOFF_COLOR);
+  position: relative;
+}
+.leg i.arrow::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -2px;
+  border: 3px solid transparent;
+  border-left-color: v-bind(HANDOFF_COLOR);
 }
 .leg .hint {
   color: var(--c-dim2);
