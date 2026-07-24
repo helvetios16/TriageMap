@@ -21,6 +21,7 @@
   --c-dim2: #4a5568;
   --c-hover: #1c2030; /* fondo hover */
   --c-canvas: #0d1117; /* lienzos de grafo (WebGL) */
+  --c-panel-a: rgba(22, 27, 34, 0.9); /* --c-panel con alfa, para paneles flotantes con blur */
 }
 :root.light {
   --c-bg: #f4f6f9;
@@ -35,6 +36,7 @@
   --c-dim2: #97a0ab;
   --c-hover: #eef1f5;
   --c-canvas: #eef1f5; /* el lienzo también sigue el tema */
+  --c-panel-a: rgba(255, 255, 255, 0.92); /* --c-panel con alfa, para paneles flotantes con blur */
 }
 
 *,

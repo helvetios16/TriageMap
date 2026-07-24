@@ -37,13 +37,17 @@ function buildPointsGraph(): Graph {
   const g = new Graph({ type: 'undirected', multi: false })
   const p = store.points
   if (!p) return g
+  // En claro los puntos semitransparentes se lavan sobre el canvas claro: se sube
+  // la opacidad (casi opacos) y un poco el tamaño para que la nebulosa siga legible.
+  const alpha = isLight.value ? 0.9 : 0.62
+  const dotSize = isLight.value ? 2.6 : 2.2
   for (let i = 0; i < p.bug_id.length; i++) {
     const cid = p.cluster_id[i] ?? 0
     g.addNode(String(p.bug_id[i]), {
       x: p.x[i] ?? 0,
       y: p.y[i] ?? 0,
-      size: 2.2,
-      color: clusterRgba(cid, 0.62),
+      size: dotSize,
+      color: clusterRgba(cid, alpha),
       label: '',
       cluster_id: cid,
     })
@@ -61,7 +65,8 @@ function buildBugGraph(): Graph {
     g.addNode(String(n.bug_id), {
       x: n.x,
       y: n.y,
-      size: 4,
+      // En claro los nodos se agrandan un poco para ganar presencia sobre el canvas claro.
+      size: isLight.value ? 5 : 4,
       // Color = cluster (coherente con el mapa); ya no por prioridad (openj9 no la usa)
       color: clusterColor(store.selectedClusterId ?? 0),
       label: '',
@@ -584,7 +589,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .status-filter {
   position: absolute; top: 10px; left: 10px; z-index: 6;
   display: flex; gap: 4px;
-  background: rgba(22, 27, 34, 0.9); border: 1px solid var(--c-line2); border-radius: 8px;
+  background: var(--c-panel-a); border: 1px solid var(--c-line2); border-radius: 8px;
   padding: 3px; backdrop-filter: blur(4px);
 }
 .status-filter button {
