@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TriageMap · OpenJ9 — Qué se hizo y por qué</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2430; --border:#2a323d;
+    --txt:#e6edf3; --muted:#9aa7b4; --accent:#6366f1; --accent2:#22d3ee;
+    --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;}
+  .wrap{max-width:980px;margin:0 auto;padding:48px 24px 96px}
+  header{border-bottom:1px solid var(--border);padding-bottom:28px;margin-bottom:8px}
+  h1{font-size:2.1rem;margin:0 0 6px;letter-spacing:-.5px}
+  h1 .dot{color:var(--accent)}
+  .sub{color:var(--muted);font-size:1.05rem}
+  h2{font-size:1.5rem;margin:46px 0 14px;padding-top:14px;border-top:1px solid var(--border);letter-spacing:-.3px}
+  h3{font-size:1.15rem;margin:26px 0 8px;color:#cdd9e5}
+  p{margin:10px 0}
+  a{color:var(--accent2);text-decoration:none}
+  code{background:#0b0f14;border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:.88em;color:#c7d2fe}
+  pre{background:#0b0f14;border:1px solid var(--border);border-radius:10px;padding:14px 16px;overflow:auto;font-size:.85rem;color:#cbd5e1}
+  ul,ol{margin:10px 0;padding-left:22px}
+  li{margin:5px 0}
+  .lead{font-size:1.12rem;color:#dbe4ee;background:var(--panel);border:1px solid var(--border);
+    border-left:3px solid var(--accent);border-radius:10px;padding:16px 20px;margin:18px 0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+  .card .n{font-size:1.7rem;font-weight:700;color:#fff}
+  .card .l{color:var(--muted);font-size:.9rem;margin-top:2px}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.92rem}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border)}
+  th{color:var(--muted);font-weight:600;background:var(--panel2)}
+  tr:hover td{background:#11161d}
+  .win{color:var(--ok);font-weight:700}
+  .tag{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:999px;
+    padding:2px 10px;font-size:.78rem;color:#c7d2fe;margin:2px 4px 2px 0}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .muted{color:var(--muted)}
+  .callout{background:#16201b;border:1px solid #234232;border-radius:10px;padding:14px 18px;margin:16px 0}
+  .callout.warn{background:#241f12;border-color:#4a3d1c}
+  .toc{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 22px;margin:24px 0;columns:2;column-gap:32px}
+  .toc a{color:#cdd9e5} .toc li{margin:6px 0}
+  .faq{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 22px;margin:14px 0}
+  .faq summary{cursor:pointer;font-weight:600;padding:12px 0;color:#fff;list-style:none}
+  .faq summary::before{content:"▸ ";color:var(--accent)}
+  .faq details[open] summary::before{content:"▾ "}
+  .faq p{color:#cdd9e5;padding:0 0 12px;margin:0}
+  footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem}
+  .pipe{counter-reset:step;list-style:none;padding:0}
+  .pipe li{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px 14px 56px;position:relative;margin:10px 0}
+  .pipe li::before{counter-increment:step;content:counter(step);position:absolute;left:16px;top:14px;
+    width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;
+    display:flex;align-items:center;justify-content:center;font-size:.85rem}
+  .pipe b{color:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1><span class="dot">●</span> TriageMap · OpenJ9</h1>
+  <div class="sub">Visualización exploratoria del triaje de bugs sobre el dataset de Eclipse OpenJ9 — qué se construyó, cómo y por qué.</div>
+</header>
+
+<div class="lead">
+  <b>En una frase:</b> se adaptó la visualización <b>TriageMap</b> (mapa semántico de bug reports)
+  para el dataset de <b>Eclipse OpenJ9</b>: se agruparon 8.282 issues por significado con
+  embeddings <b>MiniLM</b>, se construyó un mapa y, por cada cluster, un grafo cuyo
+  <b>layout cofenético</b> deja juntos a los bugs relacionados — más nubes de palabras limpias,
+  árbol de tópicos y un recomendador de "¿a quién asignar?".
+</div>
+
+<div class="grid">
+  <div class="card"><div class="n">8.282</div><div class="l">issues de OpenJ9</div></div>
+  <div class="card"><div class="n">80</div><div class="l">clusters temáticos</div></div>
+  <div class="card"><div class="n">226</div><div class="l">developers (4.670 con owner)</div></div>
+  <div class="card"><div class="n">384-d</div><div class="l">embeddings MiniLM</div></div>
+  <div class="card"><div class="n">41.387</div><div class="l">aristas MiniLM+BM25</div></div>
+  <div class="card"><div class="n">~0.035</div><div class="l">ratio cercanía vecinos (layout)</div></div>
+</div>
+
+<div class="toc">
+  <strong>Contenido</strong>
+  <ol>
+    <li><a href="#dataset">El dataset OpenJ9</a></li>
+    <li><a href="#que">Qué es TriageMap y qué se hizo</a></li>
+    <li><a href="#pipeline">El pipeline paso a paso</a></li>
+    <li><a href="#clustering">Cómo se hace el clustering (modelos, técnicas, por qué UMAP)</a></li>
+    <li><a href="#decisiones">Decisiones clave (y por qué)</a></li>
+    <li><a href="#layout">El layout cofenético</a></li>
+    <li><a href="#vistas">Las vistas / funcionalidades</a></li>
+    <li><a href="#pruebas">Pruebas y verificación</a></li>
+    <li><a href="#limitaciones">Limitaciones</a></li>
+    <li><a href="#repro">Cómo reproducirlo</a></li>
+    <li><a href="#faq">Preguntas frecuentes</a></li>
+  </ol>
+</div>
+
+<h2 id="dataset">1. El dataset OpenJ9</h2>
+<p><b>OpenJ9</b> es la máquina virtual de Java de IBM/Eclipse (<code>eclipse-openj9/openj9</code> en GitHub).
+El dataset usado proviene del proyecto de investigación <b>TriagerX</b>
+(archivo <code>openj9_22112024.csv</code>): un volcado de issues de GitHub de ese repositorio.</p>
+<ul>
+  <li><b>8.314 filas</b> en bruto → <b>8.282 issues</b> tras quitar duplicados y títulos vacíos.</li>
+  <li><b>226 developers</b> distintos resolvieron issues; <b>4.670 issues tienen <code>owner</code></b> (resolutor); el resto son issues abiertas/sin resolutor asignado.</li>
+  <li><b>109 developers</b> con ≥5 issues resueltos (los que aparecen en perfiles de capacidad).</li>
+</ul>
+<p>Columnas del CSV y a qué se mapean en TriageMap:</p>
+<table>
+  <tr><th>Columna OpenJ9</th><th>Uso en TriageMap</th></tr>
+  <tr><td><code>issue_number</code></td><td>identificador del bug (<code>bug_id</code>)</td></tr>
+  <tr><td><code>issue_title</code></td><td>resumen (<code>summary</code>)</td></tr>
+  <tr><td><code>issue_body</code></td><td>descripción + texto que se embebe</td></tr>
+  <tr><td><code>owner</code></td><td>quién lo resolvió → etiqueta del triaje (<code>assigned_to</code>)</td></tr>
+  <tr><td><code>creator</code></td><td>autor del issue → habilita la "nube del autor"</td></tr>
+  <tr><td><code>issue_state</code></td><td>estado (<code>open</code>/<code>closed</code>)</td></tr>
+  <tr><td><code>labels</code></td><td>etiquetas GitHub → <code>keywords</code> (chips)</td></tr>
+  <tr><td><code>component</code></td><td>componente (<code>comp:vm</code>, <code>comp:jit</code>…)</td></tr>
+</table>
+<p class="muted">No existen en este CSV: comentarios, fechas, prioridad, severidad ni resolución → esos campos quedan vacíos.</p>
+
+<h2 id="que">2. Qué es TriageMap y qué se hizo</h2>
+<p><b>TriageMap</b> es una app web (backend FastAPI + frontend Vue/Sigma.js) que dibuja los bug reports
+como un <b>mapa semántico</b>: bugs parecidos quedan cerca, agrupados en clusters temáticos, para
+explorar de qué trata cada zona y a quién asignar un bug nuevo.</p>
+<p>El sistema estaba hecho para los bugs de <b>Mozilla Bugzilla</b>. El trabajo consistió en
+<b>adaptarlo a OpenJ9</b> sin romper el camino original:</p>
+<ul>
+  <li>Un cargador nuevo (<code>precompute_openj9.py</code>) que lee el CSV de OpenJ9 y lo mapea al esquema de la app.</li>
+  <li>El pipeline de representación (embeddings, clustering, mapa, aristas, layout, nubes, árbol, perfiles).</li>
+  <li>Ajustes en la API para que las vistas funcionen con un dataset sin los campos de Bugzilla (se autoadaptan).</li>
+  <li>Mejoras de calidad: limpieza de nubes, señal léxica BM25 y un layout que hace coincidir grafo y árbol.</li>
+</ul>
+
+<h2 id="pipeline">3. El pipeline paso a paso</h2>
+<ol class="pipe">
+  <li><b>Carga y mapeo</b> del CSV OpenJ9 → esquema TriageMap (8.282 issues).</li>
+  <li><b>Embedding semántico</b> con <b>SBERT all-MiniLM-L6-v2</b> (384 dimensiones), ejecutado en GPU <b>RTX 5060</b>. El texto va <b>crudo</b> (título + cuerpo): el encoder es robusto al ruido.</li>
+  <li><b>Clustering</b> con MiniBatchKMeans en <b>80 clusters</b> sobre el espacio denso de 384-d.</li>
+  <li><b>Mapa global</b> con UMAP 2D (vista general "todos los bugs").</li>
+  <li><b>Aristas / vecinos</b> por fusión <b>MiniLM (coseno) + BM25 (léxico)</b> con Reciprocal Rank Fusion → 41.387 aristas que alimentan el recomendador y los vecinos.</li>
+  <li><b>Layout por cluster</b>: force-directed sobre la <b>distancia cofenética</b> (la métrica del árbol) → los bugs relacionados quedan juntos en el grafo (ver §6).</li>
+  <li><b>Nubes de palabras</b> limpias (stopwords de dominio + eliminación de stack traces + plurales).</li>
+  <li><b>Enrichment</b>: árbol de tópicos (Ward sobre centroides), términos c-TF-IDF por cluster, perfiles de capacidad de developers y dendrogramas intra-cluster.</li>
+</ol>
+<p>Salida: una base SQLite (<code>openj9_full.db</code>, ~27 MB) con las tablas
+<code>bugs, edges, clusters, wordcounts, local_coords, topic_tree, cluster_terms, user_profiles, dendrograms</code>,
+que el frontend consume tal cual.</p>
+
+<h2 id="clustering">4. Cómo se hace el clustering (modelos y técnicas)</h2>
+<p>El agrupamiento se hace en varias etapas; cada una usa un modelo o algoritmo distinto:</p>
+
+<h3>Paso 1 · Texto → vectores &nbsp;<span class="tag">modelo: SBERT all-MiniLM-L6-v2</span></h3>
+<p>Cada bug (título + cuerpo) pasa por un modelo de <i>embeddings de frases</i> (Sentence-BERT,
+variante MiniLM) que devuelve un <b>vector de 384 dimensiones</b> capturando el <i>significado</i>:
+dos bugs que hablan de lo mismo, aunque usen palabras distintas, quedan con vectores parecidos.</p>
+
+<p><b>Qué texto entra exactamente</b> (<code>build_texts</code> en <code>precompute_openj9.py</code>):
+se concatena <code>f"{summary}. {body}"</code> y se <b>trunca a 1000 caracteres</b>
+(<code>MAX_TEXT_LEN = 1000</code>). Va <b>crudo</b>, sin la limpieza de la §5: el encoder tolera el
+ruido y limpiar degrada la representación. El truncado a 1000 chars es porque MiniLM solo atiende
+los primeros <b>256 word-pieces</b> (su ventana máxima); más texto no aporta y solo ralentiza.</p>
+
+<p><b>Cómo se calcula</b> (<code>embed_sbert</code> en <code>precompute_v2.py</code>): se carga
+<code>SentenceTransformer("all-MiniLM-L6-v2")</code> con pesos <b>congelados</b> (solo inferencia,
+no hay entrenamiento), en GPU si hay (<code>cuda</code> → <code>mps</code> → <code>cpu</code>), por
+lotes de <b>128</b>. Se llama <code>model.encode(..., normalize_embeddings=True)</code>:</p>
+<ul>
+  <li>cada texto → 384 floats;</li>
+  <li><b>normalización L2</b> (cada vector queda de longitud 1) — así el <b>producto punto</b>
+      entre dos vectores <i>es</i> directamente el <b>coseno</b>: <code>cos = u·v</code>. Esto se
+      aprovecha en todo el pipeline (<code>vecs @ vecs.T</code> da la matriz de similitudes).</li>
+  <li>resultado: matriz <code>float32</code> de <code>(8282, 384)</code>, que se <b>cachea</b> en
+      <code>data/openj9_minilm_vectors.npy</code> + un <code>..._bug_ids.npy</code> con el orden de
+      los <code>bug_id</code>. Con <code>--reuse-vectors</code> se reutiliza si los ids coinciden
+      (no re-embebe — el paso caro de GPU se hace una sola vez).</li>
+</ul>
+
+<h4 style="color:#cdd9e5;margin:18px 0 6px">¿Por qué exactamente 384 dimensiones?</h4>
+<p>384 <b>no es una elección nuestra</b>: es la salida nativa del checkpoint
+<code>all-MiniLM-L6-v2</code>. Ese modelo es un Transformer de <b>6 capas</b> (de ahí "L6") con un
+hidden size de 384; el embedding de frase es el <b>mean-pooling</b> de los 384-d de cada token.
+Lo que sí elegimos fue <b>ese</b> modelo (y por tanto esa dimensión) frente a alternativas de 768-d,
+con un benchmark propio (<code>bench_embeddings.py</code>, muestra de 20k) midiendo la calidad del
+recomendador:</p>
+<table>
+  <tr><th>Modelo</th><th>Dim</th><th>top-1 recomendador</th><th>MRR</th><th>Coste</th></tr>
+  <tr><td><b>all-MiniLM-L6-v2</b></td><td><b>384</b></td><td class="win">0.373 (≈2× el mejor léxico)</td><td class="win">0.470</td><td class="win">~3.5 min / 196k</td></tr>
+  <tr><td>all-mpnet-base-v2</td><td>768</td><td class="muted">similar</td><td class="muted">similar</td><td class="muted">más lento</td></tr>
+  <tr><td>BAAI/bge-base-en-v1.5</td><td>768</td><td class="muted">similar</td><td class="muted">similar</td><td class="bad">~4 h / 196k</td></tr>
+</table>
+<p class="muted"><b>Lectura:</b> 384-d da la misma calidad que los de 768-d siendo la <b>mitad de
+grande</b> y <b>~5× más rápido</b>. Menos dimensiones = menos memoria, KMeans/UMAP/linkage más
+rápidos y menos "maldición de la dimensionalidad". Por eso 384 es el punto dulce.</p>
+<p class="muted"><b>Para qué sirve todo esto:</b> que la máquina mida "parecido semántico"
+(significado) y no simple coincidencia de palabras — base de clusters, vecinos y recomendador.</p>
+
+<h3>Paso 2 · Agrupar &nbsp;<span class="tag">algoritmo: MiniBatchKMeans (k = 80)</span></h3>
+<p>Sobre esos vectores de <b>384-d</b> se corre K-Means en su versión <i>MiniBatch</i> (función
+<code>cluster()</code> en <code>precompute.py</code>). Parte los 8.282 bugs en <b>80 grupos</b>
+minimizando la <b>inercia</b> = suma de distancias al cuadrado de cada bug al centro (centroide)
+de su grupo.</p>
+
+<p><b>Cómo funciona K-Means, paso a paso:</b></p>
+<ol>
+  <li>elige 80 centroides iniciales;</li>
+  <li><b>asigna</b> cada bug al centroide más cercano;</li>
+  <li><b>recalcula</b> cada centroide como la media de sus bugs;</li>
+  <li>repite 2-3 hasta que los centroides dejan de moverse (converge).</li>
+</ol>
+<p>La variante <b>MiniBatch</b> hace los pasos 2-3 sobre <i>muestras aleatorias</i> (lotes) en vez de
+todo el dataset cada vez → mucho más rápido y escala a cientos de miles de puntos, con casi la misma
+calidad.</p>
+
+<p><b>Parámetros reales</b> (tal cual en el código):</p>
+<table>
+  <tr><th>Parámetro</th><th>Valor</th><th>Qué hace</th></tr>
+  <tr><td><code>n_clusters</code></td><td><b>80</b> (flag <code>--k 80</code>)</td><td>nº de zonas temáticas</td></tr>
+  <tr><td><code>random_state</code></td><td>42</td><td>semilla fija → resultado <b>reproducible</b></td></tr>
+  <tr><td><code>batch_size</code></td><td>10 000</td><td>tamaño del mini-lote por iteración</td></tr>
+  <tr><td><code>n_init</code></td><td>5</td><td>5 arranques distintos; se queda con el de menor inercia</td></tr>
+  <tr><td><code>max_iter</code></td><td>300</td><td>tope de iteraciones</td></tr>
+</table>
+<p>Devuelve un <code>labels</code>: un entero 0-79 por bug (su cluster). Se loguean los tamaños
+min/max/media de los clusters.</p>
+<p class="muted"><b>Para qué:</b> crear los clusters temáticos (las "zonas" del mapa).</p>
+<div class="callout">
+  <b>Punto clave:</b> el clustering se hace en el <b>espacio denso de 384 dimensiones</b>, donde la
+  información está completa — <b>no</b> sobre el dibujo 2D. Por eso los clusters son reales, no un
+  artefacto de la proyección. El número 80 se fijó por flag (no es automático); K-Means necesita que
+  le digas cuántos grupos quieres.
+</div>
+
+<h3>Paso 3 · Etiquetar y jerarquizar &nbsp;<span class="tag">c-TF-IDF</span> <span class="tag">Ward (jerárquico)</span></h3>
+<p>Este paso ya no lo hace <code>precompute_openj9.py</code> sino el <b>enrichment</b>
+(<code>build_topics_users.py</code>), que lee la DB y los <code>.npy</code> de vectores.</p>
+
+<h4 style="color:#cdd9e5;margin:18px 0 6px">c-TF-IDF — etiquetar cada cluster</h4>
+<p>TF-IDF normal puntúa términos por documento; <b>c-TF-IDF</b> ("class-based") trata <b>cada cluster
+como un solo documento</b>. El procedimiento (<code>ctfidf_terms</code>):</p>
+<ol>
+  <li>por cada bug se construye su texto <b>limpio</b>: <code>clean_join(summary) + clean_join(description)</code>
+      (aquí <b>sí</b> se aplica la limpieza de la §5, con stopwords de dominio OpenJ9);</li>
+  <li>se <b>concatenan</b> todos los bugs del mismo cluster → un "documento-cluster" (80 documentos);</li>
+  <li>se corre <code>TfidfVectorizer(stop_words=STOP, min_df=1, sublinear_tf=True)</code> sobre esos
+      80 documentos. <code>sublinear_tf</code> usa <code>1+log(tf)</code> en vez de la frecuencia cruda
+      (amortigua palabras repetidísimas);</li>
+  <li>por cluster se toman los <b>15 términos de mayor peso</b> (<code>TOP_TERMS = 15</code>) — los que
+      son <i>frecuentes dentro</i> de ese cluster pero <i>raros en los demás</i>;</li>
+  <li>la <b>etiqueta</b> del cluster = su término de mayor peso (p.ej. <code>runtimeexception</code>,
+      <code>jvmti</code>, <code>vthread</code>).</li>
+</ol>
+<p class="muted">Se guarda en la tabla <code>cluster_terms (cluster_id, word, weight)</code>; alimenta
+las nubes "Temas del cluster" y las etiquetas del árbol.</p>
+
+<h4 style="color:#cdd9e5;margin:18px 0 6px">Ward — el árbol GLOBAL de tópicos</h4>
+<p>El árbol de tópicos NO agrupa bugs uno a uno: agrupa los <b>80 clusters entre sí</b>
+(<code>build_topic_tree</code>). Pasos:</p>
+<ol>
+  <li>por cada cluster se calcula su <b>centroide</b> = media (normalizada L2) de los vectores 384-d
+      de sus bugs (<code>cluster_centroids</code>) → 80 vectores de 384-d;</li>
+  <li><code>scipy.cluster.hierarchy.linkage(centroids, method="ward")</code> fusiona iterativamente
+      los dos grupos que <b>menos aumentan la varianza interna</b> (criterio de Ward), hasta dejar un
+      único árbol con 79 fusiones.</li>
+</ol>
+<p><b>Qué es el criterio de Ward:</b> en cada paso, de todos los pares posibles, une el par cuya unión
+produce el <b>menor incremento de la suma de cuadrados intra-grupo</b>. Resultado: ramas compactas y
+balanceadas (no "cadenas" como otros linkages).</p>
+<p><b>Estructura de salida</b> (tabla <code>topic_tree</code>): una lista <b>plana</b> de nodos, no
+un árbol anidado. Cada nodo tiene <code>id, parent, height, count, cluster_id, label</code>:</p>
+<ul>
+  <li><b>hojas</b> (ids 0..79): un cluster real → llevan su <code>cluster_id</code>, su
+      <code>label</code> c-TF-IDF y <code>count</code> = nº de bugs; <code>height = 0</code>;</li>
+  <li><b>nodos internos</b> (ids 80+): una fusión → <code>cluster_id = null</code>,
+      <code>height</code> = la "altura" a la que se fundieron (la distancia Ward, valor <code>Z[k,2]</code>),
+      y <code>count</code> = bugs totales bajo esa rama;</li>
+  <li>los punteros <code>parent</code> se rellenan desde la matriz <code>Z</code> (columnas 0 y 1 = los
+      dos hijos de cada fusión). El frontend reconstruye el árbol siguiendo esos punteros.</li>
+</ul>
+<p class="muted"><b>Para qué:</b> poder leer "de qué va cada zona" y navegar de lo general
+(ramas altas) a lo específico (clusters individuales).</p>
+
+<h3>Paso 4 · Vecinos / aristas &nbsp;<span class="tag">MiniLM coseno</span> <span class="tag">BM25</span> <span class="tag">RRF</span></h3>
+<p>Las aristas del grafo (qué bug se conecta con cuál) se calculan <b>dentro de cada cluster</b>
+(<code>compute_hybrid_edges</code>), fusionando dos señales que ven cosas distintas:</p>
+<ul>
+  <li><b>MiniLM (coseno)</b>: parecido <i>semántico</i>. <code>cos = vecs @ vecs.T</code> sobre los
+      vectores del cluster (ya L2-normalizados).</li>
+  <li><b>BM25</b>: parecido <i>léxico</i> — coincidencia de <b>términos exactos</b> (nombres de API,
+      símbolos, tests) que el embedding difumina. Se construye <code>BM25Okapi</code> sobre los
+      tokens <b>limpios</b> de cada bug.</li>
+</ul>
+<p><b>Cómo se fusionan — Reciprocal Rank Fusion (RRF):</b> para cada bug se ordenan sus vecinos por
+coseno (ranking <code>d_rank</code>) y por BM25 (ranking <code>b_rank</code>), y se combinan los
+<b>rangos</b>, no los scores crudos (así no hay que normalizar escalas distintas):</p>
+<pre>fused = 1/(k + d_rank + 1) + 1/(k + b_rank + 1)      con  k = rrf_k = 60</pre>
+<p>Un vecino que sale arriba en <i>ambas</i> listas acumula más puntaje. Se toman los
+<b>top-5</b> vecinos por <code>fused</code> (<code>TOP_K_NEIGHBORS = 5</code>), filtrando los de
+coseno <code>&lt; 0.15</code> (<code>MIN_SIMILARITY</code>).</p>
+<div class="callout">
+  <b>Detalle fino:</b> el <i>vecino</i> se <b>elige</b> por RRF, pero el número que se <b>guarda</b> en
+  la arista (<code>similarity</code>) es el <b>coseno</b> — porque es interpretable (0..1) y lo usa el
+  recomendador. Resultado: <b>41.387 aristas</b> en la tabla <code>edges (bug_id_a, bug_id_b, similarity)</code>.
+</div>
+
+<h3>Paso 5 · Dendrogramas por cluster + perfiles de developer</h3>
+<p>El enrichment cierra con dos cosas más (también en <code>build_topics_users.py</code>):</p>
+<ul>
+  <li><b>Dendrograma intra-cluster</b> (<code>build_dendrograms</code>): por cada cluster,
+      <code>linkage(V[idx], method="ward")</code> sobre los <b>mismos vectores MiniLM</b> que usa el
+      grafo → un árbol de los <i>bugs</i> de ese cluster. Se serializa como lista plana de nodos
+      (hojas = bugs, con <code>bug_id</code> y <code>summary</code> recortado a 80 chars) en la tabla
+      <code>dendrograms</code>. Usar los <i>mismos</i> vectores es lo que hace que el dendrograma y el
+      grafo sean <b>consistentes</b> (ver §6).</li>
+  <li><b>Perfiles de capacidad</b> (<code>user_profiles</code>): ver el detalle completo en §7.</li>
+</ul>
+
+<h3>Resumen: qué modelo/técnica hace qué</h3>
+<table>
+  <tr><th>Pieza</th><th>Tipo</th><th>Para qué</th></tr>
+  <tr><td><b>MiniLM (SBERT)</b></td><td>modelo de embeddings</td><td>texto → vector de significado (384-d)</td></tr>
+  <tr><td><b>MiniBatchKMeans</b></td><td>clustering particional</td><td>crear los 80 clusters (en 384-d)</td></tr>
+  <tr><td><b>Ward / linkage</b></td><td>clustering jerárquico</td><td>árbol de tópicos y dendrogramas</td></tr>
+  <tr><td><b>c-TF-IDF</b></td><td>ponderación de términos</td><td>etiquetas / nubes de cada cluster</td></tr>
+  <tr><td><b>BM25</b></td><td>recuperación léxica</td><td>reforzar vecinos del recomendador</td></tr>
+  <tr><td><b>UMAP</b></td><td>reducción de dimensión</td><td>proyectar 384-d → 2D para el mapa</td></tr>
+</table>
+
+<h3>¿Por qué UMAP?</h3>
+<p>Los vectores tienen <b>384 dimensiones</b> y una pantalla solo tiene <b>2</b>. Para <i>ver</i> el mapa
+hay que reducir 384 → 2. UMAP es un algoritmo de reducción de dimensionalidad, elegido sobre las
+alternativas por:</p>
+<ul>
+  <li><b>Preserva los vecindarios locales</b>: lo que estaba cerca en 384-d sigue cerca en 2D — justo lo que necesita un mapa donde "cerca = parecido". (PCA conserva varianza global pero <b>aplasta</b> los grupos.)</li>
+  <li><b>Mantiene estructura global</b> mejor que t-SNE (que separa grupos bonito pero distorsiona las distancias entre ellos). UMAP da un equilibrio razonable.</li>
+  <li><b>Es rápido y escala</b> a decenas de miles de puntos.</li>
+</ul>
+<p><b>Parámetros reales</b> (<code>compute_layout</code> en <code>precompute.py</code>):</p>
+<table>
+  <tr><th>Parámetro</th><th>Valor</th><th>Qué controla</th></tr>
+  <tr><td><code>n_components</code></td><td>2</td><td>salida en 2D (para la pantalla)</td></tr>
+  <tr><td><code>n_neighbors</code></td><td>15</td><td>cuántos vecinos define "lo local"; bajo = detalle local, alto = forma global</td></tr>
+  <tr><td><code>min_dist</code></td><td>0.05</td><td>qué tan apretados pueden quedar los puntos (bajo = grupos compactos)</td></tr>
+  <tr><td><code>metric</code></td><td>cosine</td><td>misma distancia que usó todo el pipeline</td></tr>
+  <tr><td><code>random_state</code></td><td>42</td><td>reproducible</td></tr>
+  <tr><td><code>low_memory</code></td><td>True</td><td>menos RAM (importante con cientos de miles de puntos en Bugzilla)</td></tr>
+</table>
+<p>Devuelve un par <code>(x, y)</code> por bug, que se guarda en las columnas <code>x, y</code> de la
+tabla <code>bugs</code>. El centroide 2D de cada cluster (media de las <code>x,y</code> de sus bugs)
+va a la tabla <code>clusters</code>.</p>
+<div class="callout warn">
+  <b>El matiz importante:</b> UMAP <b>no agrupa nada</b> — eso lo hace K-Means en 384-d. UMAP <b>solo
+  proyecta</b> para poder verlo. Si UMAP coloca un punto algo raro, su cluster sigue siendo correcto
+  (se calculó en el espacio completo). Además, UMAP se usa <b>solo en el mapa global</b>: dentro de un
+  cluster el grafo usa el <b>layout cofenético</b> (ver §6), porque ahí UMAP era peor (ratio 0.53 vs 0.035).
+</div>
+
+<h2 id="decisiones">5. Decisiones clave (y por qué)</h2>
+
+<h3>Representación: MiniLM + BM25 &nbsp;(no LLM, no MPNet)</h3>
+<p>Se evaluaron tres caminos para "limpiar"/representar el texto:</p>
+<table>
+  <tr><th>Opción</th><th>Veredicto</th></tr>
+  <tr><td><b>LLM</b> (Ollama/gemma destilando el bug a JSON)</td><td class="muted">Descartado: costoso y no necesario para la visualización.</td></tr>
+  <tr><td><b>MPNet</b> + cross-encoder + BM25 (la combinación de TriagerX)</td><td class="muted">Descartado: más pesado; MiniLM ya da buena calidad y está computado.</td></tr>
+  <tr><td><b>MiniLM + BM25</b></td><td class="win">Elegido: MiniLM para la semántica (384-d, rápido) + BM25 para el match léxico de términos exactos (APIs, símbolos).</td></tr>
+</table>
+
+<h3>No se limpia el texto del embedding</h3>
+<p>Un encoder fuerte <b>tolera los stack traces</b> y la limpieza agresiva degrada la representación
+(hallazgo del benchmark de triager-omega). Por eso el embedding usa texto crudo, y la limpieza
+(stopwords + stack traces + plurales) se aplica <b>solo</b> a las nubes de palabras y a la señal BM25,
+donde el ruido sí estorba.</p>
+<p class="muted">Limpieza de nubes: se eliminan <code>test, tests, http, com, org, build, java, jvm…</code>, líneas de stack trace/logs/código, hashes y "gibberish"; se unen plurales (<code>test/tests</code>). Antes salían palabras vacías; ahora salen términos como <code>runtimeexception, jvmti, vthread, staticlinking</code>.</p>
+
+<h3>Cómo funciona la limpieza (en detalle)</h3>
+<p>Toda la limpieza vive en <code>scripts/text_clean.py</code>. El punto que más confunde y que conviene
+fijar primero: <b>la limpieza NO se usa para el embedding</b>. MiniLM recibe el texto <b>crudo</b>
+(título + cuerpo). La limpieza solo alimenta las tres piezas <i>léxicas</i>, donde el ruido sí estorba:</p>
+<ul>
+  <li><b>Nubes de palabras</b> (wordclouds por cluster)</li>
+  <li><b>c-TF-IDF</b> (etiquetas de los tópicos)</li>
+  <li><b>BM25</b> (señal léxica de las aristas del recomendador)</li>
+</ul>
+<pre>texto crudo (title + body) ──┬──> MiniLM (SIN limpiar) ──> embedding 384-d
+                             │
+                             └──> text_clean ──> tokens ──> nubes / c-TF-IDF / BM25</pre>
+
+<p>Cuando sí se aplica, la limpieza tiene <b>dos niveles</b>:</p>
+
+<p><b>(a) <code>strip_noise()</code> — quita ruido conservando la prosa.</b> En orden:</p>
+<ol>
+  <li>Bloques de código <code>```…```</code> y código inline con backticks → fuera.</li>
+  <li>Líneas que son <b>stack trace / log / dump</b> (regex <code>_LINE_NOISE</code>): empiezan con
+      <code>at com.x.Y(</code>, <code>Caused by:</code>, <code>… 12 more</code>,
+      <code>NullPointerException</code>, direcciones <code>0x…</code>, timestamps <code>12:34:56</code>,
+      niveles <code>DEBUG/WARN/ERROR</code>, separadores ASCII <code>====</code>…</li>
+  <li>Cualquier línea con <b>&gt;40% de caracteres no-alfabéticos</b> → se considera "no-prosa"
+      (JSON, tablas, volcados) y se descarta.</li>
+  <li>URLs, emails, rutas de archivo (<code>.java</code>, <code>.cpp</code>…), hex de ≥5 dígitos
+      y nombres cualificados tipo <code>com.ibm.x.Y</code> → fuera.</li>
+</ol>
+
+<p><b>(b) <code>tokens()</code> — tokeniza para frecuencias:</b></p>
+<ul>
+  <li>Minúsculas y solo <code>[a-z]</code>.</li>
+  <li>Descarta tokens de <b>&lt;4 o &gt;18 caracteres</b> (cortos sin valor / identificadores larguísimos).</li>
+  <li>Descarta tokens <b>sin vocales</b> (gibberish, restos de hex).</li>
+  <li>Depluralización ligera (<code>tests→test</code>, <code>threads→thread</code>).</li>
+  <li>Quita <b>stopwords</b>: las inglesas de scikit-learn <b>+</b> una lista de dominio
+      (<code>DOMAIN_STOP</code>) con ruido específico de OpenJ9/GitHub/CI:
+      <code>java, jdk, jvm, build, jenkins, grinder, test, bug, issue, eclipse, ibm…</code>
+      — palabras que salen en <i>todos</i> los issues y por tanto no distinguen temas.</li>
+</ul>
+<p class="muted"><code>clean_join()</code> solo une esos tokens en un string para alimentar
+<code>TfidfVectorizer</code>.</p>
+<div class="callout warn">
+  <b>Por qué no limpiar el embedding:</b> un encoder fuerte tolera stack traces y ruido; limpiar
+  agresivamente <b>degrada</b> la representación (hallazgo del benchmark de triager-omega). El ruido
+  solo daña a las técnicas que cuentan <i>frecuencia de tokens</i> — y a esas son las únicas a las
+  que se les aplica la limpieza.
+</div>
+
+<h2 id="layout">6. El layout cofenético</h2>
+<p>El problema original: en el <b>árbol</b> (dendrograma) los bugs relacionados salían cerca,
+pero en el <b>grafo</b> no. Causa: el grafo posicionaba por el UMAP global, que no separa bien
+dentro de un cluster.</p>
+<p><b>Distancia cofenética</b> = la altura a la que el árbol mete por primera vez a dos bugs en la
+misma rama. Pequeña → se juntaron pronto → muy relacionados. Es, literalmente, "cómo de relacionados
+los considera el árbol".</p>
+<p>El <b>layout cofenético</b> coloca los puntos con una simulación física (force-directed): conecta
+cada bug con sus vecinos <i>según la distancia cofenética</i> y deja que los resortes los atraigan.
+Resultado: lo que el árbol considera vecino queda pegado en el grafo.</p>
+
+<p><b>El algoritmo exacto</b> (<code>compute_local_layout</code>, por cada cluster):</p>
+<ol>
+  <li><code>Z = linkage(vectors[idxs], method="ward")</code> — el dendrograma de los bugs del cluster
+      (mismos vectores MiniLM que el grafo).</li>
+  <li><code>cophenet(Z)</code> → la <b>matriz de distancias cofenéticas</b> entre todos los pares de
+      bugs. La cofenética de dos bugs = la altura a la que el árbol los mete por primera vez en la
+      misma rama.</li>
+  <li>se arma un grafo <b>kNN</b>: cada bug se conecta con sus <b>8 vecinos cofenéticos más cercanos</b>
+      (<code>k = 8</code>), con peso de arista <code>1/(1 + distancia)</code> (más cerca → resorte más
+      fuerte).</li>
+  <li><code>networkx.spring_layout(g, weight="weight", seed=42, iterations=200)</code> — modelo de
+      resortes (Fruchterman-Reingold): los conectados se atraen, todos se repelen un poco; tras 200
+      iteraciones el sistema se estabiliza y cada bug tiene su <code>(lx, ly)</code>.</li>
+  <li>clusters de ≤2 bugs se colocan en línea (caso trivial, sin física).</li>
+</ol>
+<p>Las coordenadas van a la tabla <code>local_coords (bug_id, lx, ly)</code>, que el endpoint del
+grafo une (<code>JOIN</code>) para dibujar cada cluster. <b>No</b> usa BM25 (desalinearía respecto al
+árbol) ni UMAP.</p>
+<p>Se eligió midiendo objetivamente el <b>ratio</b> = distancia media a los vecinos del árbol ÷ distancia
+media a todos (menor = mejor), promediando varios clusters:</p>
+<table>
+  <tr><th>Método de layout</th><th>Ratio</th><th></th></tr>
+  <tr><td>UMAP global (lo de antes)</td><td>0.70</td><td class="muted">disperso</td></tr>
+  <tr><td>Force-directed sobre coseno MiniLM</td><td>0.64</td><td class="muted">mejora poca</td></tr>
+  <tr><td>UMAP local por cluster</td><td>0.53</td><td class="muted">mejor</td></tr>
+  <tr><td>MDS sobre cofenético</td><td>0.24</td><td class="muted">bueno</td></tr>
+  <tr><td><b>Force-directed sobre kNN cofenético</b></td><td class="win">0.035</td><td class="win">✓ ganador (~28× más cerca)</td></tr>
+</table>
+<p class="muted">BM25 se mantiene en las relaciones del recomendador, pero <b>no</b> en el layout: ahí desalineaba el grafo respecto al árbol.</p>
+
+<h2 id="vistas">7. Las vistas / funcionalidades</h2>
+<ul>
+  <li><b>Mapa semántico</b>: los 8.282 bugs como nube de puntos coloreada por cluster.</li>
+  <li><b>Vista de cluster</b>: grafo con layout cofenético (sub-grupos como "islas") + dendrograma jerárquico + panel "Temas del cluster" (c-TF-IDF).</li>
+  <li><b>Árbol de clusters</b>: jerarquía global de tópicos (Ward sobre los centroides).</li>
+  <li><b>Inspector de bug</b>: descripción, vector TF-IDF, metadatos, nube del bug y <b>nube del autor</b>.</li>
+  <li><b>Recomendador de triaje</b>: "¿a quién asignar?" — ranquea developers por bugs similares que ya resolvieron, con evidencia y un resumen explicativo.</li>
+  <li><b>Vista de developers</b>: perfiles de capacidad (tópicos y componentes que domina cada quién). Top: <code>jasonfengj9</code> (387), <code>pshipton</code> (337), <code>keithc-ca</code> (290).</li>
+</ul>
+
+<h3>El recomendador de triaje, a detalle &nbsp;<span class="tag">endpoint /recommend</span></h3>
+<p>Dado un bug, responde "¿a quién asignar?" sin caja negra: rankea developers por <b>bugs similares
+que ya resolvieron</b> (<code>recommend()</code> en <code>app/routers/bugs.py</code>). Pasos:</p>
+<ol>
+  <li><b>Vecinos:</b> de la tabla <code>edges</code> toma hasta <b>60</b> bugs vecinos
+      (<code>max_similar</code>) ordenados por coseno descendente — mira la arista en ambas
+      direcciones (<code>bug_id_a</code> o <code>bug_id_b</code>).</li>
+  <li><b>Filtro de "resueltos":</b> en Bugzilla solo cuentan los <code>resolution = FIXED</code>; en
+      OpenJ9 <b>no hay columna resolution</b> (todo NULL), así que cuenta cualquier vecino con
+      <code>owner</code> — el split ya son issues resueltas y <code>owner</code> = quien la resolvió.
+      Descarta <code>nobody</code>/vacíos.</li>
+  <li><b>Peso de cada evidencia</b> = similitud × decaimiento temporal:
+      <pre>weight = sim · e^(−λ · años)        con  λ = DECAY_LAMBDA = 0.5</pre>
+      "años" = antigüedad respecto a la <b>actividad más reciente</b> del conjunto. Un bug parecido
+      resuelto hace mucho pesa menos que uno reciente. (En OpenJ9, sin fechas, el factor temporal se
+      anula y <code>weight = sim</code>.)</li>
+  <li><b>Agregación por developer:</b> se suman los <code>weight</code> de todos los bugs similares
+      que resolvió → su <code>raw_score</code>; se cuenta cuántos (<code>fixed_count</code>) y se
+      guarda la <b>evidencia</b> (qué bugs concretos).</li>
+  <li><b>Ranking:</b> top-8 developers (<code>k = 8</code>) por score. El <code>score</code> mostrado
+      en las barras se normaliza dividiendo por el del líder (0..1). Cada candidato trae sus <b>5
+      bugs-evidencia</b> más similares → explicable.</li>
+</ol>
+<p class="muted">Si el bug no tiene vecinos resueltos, devuelve lista vacía (<code>considered: 0</code>).</p>
+
+<h3>Los perfiles de capacidad, a detalle &nbsp;<span class="tag">tabla user_profiles</span></h3>
+<p>Se calculan offline (<code>user_profiles</code> en <code>build_topics_users.py</code>) y describen
+en qué es fuerte cada developer:</p>
+<ol>
+  <li>se toman los bugs <b>resueltos</b> por cada developer (modo <code>any</code> en OpenJ9: basta
+      tener <code>owner</code>; modo <code>fixed</code> en Bugzilla);</li>
+  <li>solo developers con <b>≥5 resueltos</b> (<code>MIN_RESOLVED = 5</code>) → 109 developers;</li>
+  <li><b>top tópicos</b>: distribución de sus bugs entre los 80 clusters
+      (<code>value_counts(normalize=True)</code>), los 5 mayores → "trabaja sobre todo en estos temas";</li>
+  <li><b>top componentes</b>: lo mismo con la columna <code>component</code> (<code>comp:vm</code>,
+      <code>comp:jit</code>…), los 5 mayores;</li>
+  <li>se ordena por nº de bugs resueltos y se guarda en <code>user_profiles (user, n_resolved,
+      top_topics, top_components)</code> como JSON.</li>
+</ol>
+
+<h2 id="pruebas">8. Pruebas y verificación</h2>
+<ul>
+  <li><span class="ok">✓</span> <b>Barrido de API</b>: los 80 clusters × 6 endpoints → todos <code>200</code>, sin vacíos. Todos los endpoints de bug → <code>200</code>.</li>
+  <li><span class="ok">✓</span> <b>Verificación visual</b> con Playwright: mapa, cluster, inspector y recomendador renderizan con <b>0 errores de consola</b>.</li>
+  <li><span class="ok">✓</span> <b>Métrica del layout</b>: medido el ratio de cercanía de vecinos en 5 layouts; el cofenético gana (0.035 vs 0.70).</li>
+  <li><span class="ok">✓</span> <b>Nubes</b>: confirmado que ya no aparecen palabras vacías; salen términos técnicos relevantes.</li>
+  <li><span class="ok">✓</span> <b>Smoke tests</b> locales del pipeline antes de cada corrida (esquema y conteos correctos).</li>
+</ul>
+
+<h2 id="limitaciones">9. Limitaciones (son del dato, no del sistema)</h2>
+<div class="callout warn">
+  El CSV de OpenJ9 solo trae título, cuerpo, autor, estado, labels, owner y componente. Por eso:
+  <ul>
+    <li><b>Sin comentarios</b> → la pestaña de comentarios sale vacía.</li>
+    <li><b>Sin fechas</b> → no hay decaimiento temporal ni línea de tiempo.</li>
+    <li><b>Sin prioridad/severidad/resolución</b> → se muestran como "—".</li>
+  </ul>
+  Para tenerlos habría que minar la GitHub API (la timeline de cada issue trae comentarios y fechas).
+</div>
+
+<h2 id="repro">10. Cómo reproducirlo</h2>
+<p>Embeddings en GPU (RTX 5060, una vez). El resto es CPU y rápido:</p>
+<pre># 1) Pre-cómputo: embeddings, clustering, mapa, aristas híbridas, layout cofenético, nubes
+uv run python scripts/precompute_openj9.py \
+    --csv data/openj9_22112024.csv --k 80 --out db/openj9_full.db
+# (--reuse-vectors para no re-embeber si ya existen los .npy)
+
+# 2) Enrichment: árbol de tópicos, c-TF-IDF, perfiles, dendrogramas (limpieza OpenJ9)
+uv run python scripts/build_topics_users.py --db db/openj9_full.db \
+    --vectors-prefix openj9_minilm --resolved-mode any --clean openj9
+
+# 3) Servir
+BUGSREPO_DB=db/openj9_full.db uv run python -m uvicorn app.main:app --port 8000   # backend
+bun run dev   # frontend (http://localhost:5173)</pre>
+<p class="muted">Piezas nuevas/clave: <code>scripts/precompute_openj9.py</code>, <code>scripts/text_clean.py</code>,
+<code>scripts/build_topics_users.py</code> (flags <code>--clean</code>, <code>--resolved-mode</code>, <code>--vectors-prefix</code>),
+y el join de <code>local_coords</code> en <code>app/routers/graph.py</code>.</p>
+
+<h2 id="faq">11. Preguntas frecuentes</h2>
+
+<div class="faq">
+<details><summary>¿Qué dataset es y de dónde salió?</summary>
+<p>Issues de GitHub de Eclipse OpenJ9 (la JVM de IBM), tomados del volcado <code>openj9_22112024.csv</code> del proyecto de investigación TriagerX. 8.282 issues tras limpieza, 226 developers.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Cómo se decide que dos bugs son "parecidos"?</summary>
+<p>Cada bug se convierte en un vector de 384 dimensiones con el modelo SBERT MiniLM (entiende el significado del texto). La cercanía entre vectores (coseno) define el parecido semántico, reforzado con BM25 (coincidencia de términos exactos) para las relaciones del recomendador.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Por qué MiniLM y no un LLM o MPNet?</summary>
+<p>MiniLM da buena calidad semántica siendo ligero y rápido. Un LLM (que probamos vía Ollama) es innecesariamente costoso para esto, y MPNet añade peso sin beneficio claro aquí. La señal léxica que faltaba se cubre con BM25.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Qué es el layout cofenético y por qué importa?</summary>
+<p>Es cómo se colocan los bugs en el grafo de un cluster: usando la misma "distancia" que el árbol jerárquico (la cofenética). Así, los bugs que el árbol considera parientes salen juntos en el grafo. Lo medimos: quedan ~28 veces más cerca que con el método anterior.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Cómo funciona el recomendador de "a quién asignar"?</summary>
+<p>Para un bug dado, busca los bugs similares ya resueltos y ranquea a quienes los resolvieron, ponderando por similitud. Muestra la evidencia (qué bugs parecidos resolvió cada candidato) — es explicable, no una caja negra.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Por qué no hay comentarios ni fechas?</summary>
+<p>Porque el CSV de OpenJ9 no los incluye. Es una limitación del dato, no del sistema; se obtendrían minando la GitHub API.</p></details>
+</div>
+<div class="faq">
+<details><summary>¿Se verificó que funciona?</summary>
+<p>Sí: barrido de todos los endpoints (80 clusters, todos OK), pruebas visuales automatizadas con Playwright sin errores, y una métrica objetiva que confirma que el layout mejora la cercanía de los bugs relacionados.</p></details>
+</div>
+
+<footer>
+  TriageMap · adaptación a OpenJ9 — Stack: Python/FastAPI + uv (backend), Vue 3 + Vite + Sigma.js + bun (frontend),
+  SBERT MiniLM, scikit-learn, UMAP, BM25, networkx. Embeddings en NVIDIA RTX 5060.
+</footer>
+
+</div>
+</body>
+</html>

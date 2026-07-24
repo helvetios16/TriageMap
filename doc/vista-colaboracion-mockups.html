@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TriageMap · Vista de Colaboración — mockups (basado en Jess & Bayhan 2024)</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#11161d;--line:#21262d;--line2:#30363d;
+    --tx:#e2e8f0;--mut:#8b949e;--dim:#6b7280;--ind:#818cf8;--ind2:#6366f1;
+    --green:#34d399;--blue:#60a5fa;--amber:#fbbf24;--purple:#c084fc;--red:#fb7185;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 Inter,system-ui,sans-serif;}
+  .wrap{max-width:980px;margin:0 auto;padding:32px 24px 80px;}
+  h1{font-size:22px;margin:0 0 4px;}
+  h2{font-size:16px;margin:34px 0 10px;padding-left:10px;border-left:3px solid var(--ind2);}
+  h3{font-size:13px;margin:0 0 8px;color:var(--tx);}
+  .sub{color:var(--mut);font-size:13px;margin:0 0 8px;}
+  .lead{color:var(--mut);font-size:13px;}
+  a{color:var(--ind);}
+  .card{background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:18px;margin:14px 0;}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0;}
+  th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top;}
+  th{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px;}
+  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--mut);}
+  .ok{color:var(--green);border-color:#1e4d3a;background:rgba(52,211,153,.08)}
+  .warn{color:var(--amber);border-color:#5b4720;background:rgba(251,191,36,.08)}
+  .no{color:var(--red);border-color:#5b2330;background:rgba(251,113,133,.08)}
+  .mock{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px;}
+  .mock-cap{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;}
+  ul{margin:6px 0 0;padding-left:18px;}li{margin:2px 0;}
+  .tip{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;width:260px;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  .tip b{color:var(--ind)}
+  code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px;}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut);margin-top:8px}
+  .legend span{display:flex;align-items:center;gap:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Vista de Colaboración para TriageMap — mockups</h1>
+<p class="lead">
+  Diseño de vistas extraído de <b>“Visualizing the Evolution of Twitter (X.com)
+  Conversations”</b> (Jess &amp; Bayhan, arXiv 2024,
+  <a href="https://arxiv.org/abs/2407.03484">2407.03484</a>) y <b>adaptado</b> a la red
+  social que ya tenemos en openj9: los <b>desarrolladores</b> y sus <b>interacciones</b>
+  (comentarios = <i>replies</i>, menciones, (re)asignaciones = <i>bug tossing</i>, cierres).
+  Cada mockup indica qué datos ya tenemos para construirlo.
+</p>
+
+<div class="card">
+  <h3>Las 4 vistas del paper → traducción a TriageMap</h3>
+  <table>
+    <tr><th>Paper (Twitter/X)</th><th>Codificación visual</th><th>En TriageMap</th><th>¿Datos?</th></tr>
+    <tr>
+      <td><b>Red dinámica de interacción</b> (Fig. 4–5)</td>
+      <td>nodo=usuario; arista=reply/mention/retweet; <b>color</b>=sentimiento; <b>forma</b>=equipo; <b>tamaño</b>=nº interacciones</td>
+      <td>nodo=dev; arista=co-comenta/asigna/cierra; color=<b>rol</b>; forma=rol; tamaño=actividad (issues cerrados)</td>
+      <td><span class="pill ok">sí</span> comments, issue_events, bug_extra</td>
+    </tr>
+    <tr>
+      <td><b>Tendencia temporal</b> (Fig. 2–3)</td>
+      <td>líneas de sentimiento / keywords en el tiempo + marca del evento clave</td>
+      <td>actividad por mes (comentarios / asignaciones / cierres) + marca de milestone/release</td>
+      <td><span class="pill ok">sí</span> bug_timeline (ts por evento)</td>
+    </tr>
+    <tr>
+      <td><b>Tooltip de arista</b> (Fig. 5)</td>
+      <td>From / To / Type / Text de la interacción</td>
+      <td>De → A · tipo (comentó/asignó/cerró) · texto del comentario</td>
+      <td><span class="pill ok">sí</span> comments + issue_events</td>
+    </tr>
+    <tr>
+      <td><b>Camino de influencia</b> (Fig. 6)</td>
+      <td>forward paths de actores clave; alcance (usuarios alcanzados)</td>
+      <td>cadena de <b>bug tossing</b> de un issue; alcance de un dev (a cuántos issues llega)</td>
+      <td><span class="pill ok">sí</span> bug_timeline (assigned chain + closer)</td>
+    </tr>
+  </table>
+</div>
+
+<!-- ───────── VISTA 1 ───────── -->
+<h2>1 · Red de colaboración de desarrolladores</h2>
+<p class="sub">Equivale a la Fig. 4–5 del paper (node-link dinámico). Es la vista estrella.</p>
+<div class="two">
+  <div>
+    <h3>Cómo se lee</h3>
+    <ul>
+      <li><b>Nodo</b> = desarrollador.</li>
+      <li><b>Arista</b> = interacción: comentaron en el mismo issue, uno asignó al otro, o uno cerró un issue del otro.</li>
+      <li><b>Color/forma = rol</b> (author_assoc): <span style="color:var(--green)">■ miembro</span>,
+        <span style="color:var(--blue)">▲ contribuidor</span>, <span style="color:var(--mut)">● externo</span>.</li>
+      <li><b>Tamaño</b> = actividad (nº de issues cerrados / comentarios).</li>
+      <li>Como en el paper, se filtran nodos de grado &lt; k para evitar el “hairball”.</li>
+    </ul>
+    <div class="legend">
+      <span><svg width="14" height="14"><rect x="2" y="2" width="10" height="10" fill="#34d399"/></svg> miembro</span>
+      <span><svg width="14" height="14"><polygon points="7,2 12,12 2,12" fill="#60a5fa"/></svg> contribuidor</span>
+      <span><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="#8b949e"/></svg> externo</span>
+    </div>
+  </div>
+  <div class="mock">
+    <div class="mock-cap">Mockup · red de colaboración (un cluster / un componente)</div>
+    <svg viewBox="0 0 460 300" width="100%">
+      <!-- edges -->
+      <g stroke="#3a4250" stroke-width="1.4" opacity=".7">
+        <line x1="230" y1="150" x2="140" y2="90"/><line x1="230" y1="150" x2="330" y2="95"/>
+        <line x1="230" y1="150" x2="150" y2="220"/><line x1="230" y1="150" x2="330" y2="215"/>
+        <line x1="140" y1="90" x2="330" y2="95"/><line x1="150" y1="220" x2="330" y2="215"/>
+        <line x1="140" y1="90" x2="70" y2="150"/><line x1="330" y1="95" x2="400" y2="150"/>
+        <line x1="150" y1="220" x2="230" y2="150"/><line x1="330" y1="215" x2="400" y2="150"/>
+        <line x1="70" y1="150" x2="150" y2="220"/><line x1="400" y1="150" x2="330" y2="215"/>
+      </g>
+      <!-- nodes: square=member, triangle=contributor, circle=none -->
+      <g>
+        <rect x="218" y="138" width="26" height="26" rx="3" fill="#34d399" stroke="#0d1117" stroke-width="2"/>
+        <text x="231" y="156" font-size="9" fill="#062a1c" text-anchor="middle" font-weight="700">closer</text>
+        <polygon points="140,76 152,100 128,100" fill="#60a5fa" stroke="#0d1117" stroke-width="2"/>
+        <rect x="320" y="84" width="20" height="20" rx="3" fill="#34d399" stroke="#0d1117" stroke-width="2"/>
+        <circle cx="150" cy="220" r="9" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+        <polygon points="330,202 342,226 318,226" fill="#60a5fa" stroke="#0d1117" stroke-width="2"/>
+        <circle cx="70" cy="150" r="7" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+        <circle cx="400" cy="150" r="8" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+      </g>
+      <text x="231" y="186" font-size="10" fill="#c9d1d9" text-anchor="middle">tamaño = actividad · forma/color = rol</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ───────── VISTA 2 ───────── -->
+<h2>2 · Tendencia temporal de actividad</h2>
+<p class="sub">Equivale a Fig. 2–3 (líneas en el tiempo + marca del evento). Aprovecha <code>bug_timeline</code>.</p>
+<div class="two">
+  <div>
+    <h3>Cómo se lee</h3>
+    <ul>
+      <li>Líneas: <span style="color:var(--blue)">comentarios</span>,
+        <span style="color:var(--amber)">asignaciones</span>,
+        <span style="color:var(--green)">cierres</span> por mes.</li>
+      <li>Línea vertical = hito (milestone / release) — como la “open letter” del paper.</li>
+      <li>Tarea: ver picos de actividad y cómo evoluciona el trabajo de un cluster o dev.</li>
+    </ul>
+  </div>
+  <div class="mock">
+    <div class="mock-cap">Mockup · actividad por mes</div>
+    <svg viewBox="0 0 460 220" width="100%">
+      <g stroke="#21262d"><line x1="40" y1="180" x2="440" y2="180"/><line x1="40" y1="20" x2="40" y2="180"/></g>
+      <line x1="300" y1="20" x2="300" y2="180" stroke="#fb7185" stroke-dasharray="4 4" opacity=".7"/>
+      <text x="304" y="34" font-size="9" fill="#fb7185">release 0.40</text>
+      <polyline fill="none" stroke="#60a5fa" stroke-width="2" points="40,150 90,120 140,130 190,90 240,70 300,50 350,95 400,110 440,100"/>
+      <polyline fill="none" stroke="#fbbf24" stroke-width="2" points="40,170 90,160 140,150 190,140 240,120 300,135 350,150 400,145 440,150"/>
+      <polyline fill="none" stroke="#34d399" stroke-width="2" points="40,175 90,168 140,160 190,150 240,140 300,90 350,120 400,130 440,125"/>
+      <g font-size="9" fill="#6b7280"><text x="40" y="195">2020</text><text x="230" y="195">2022</text><text x="410" y="195">2024</text></g>
+    </svg>
+  </div>
+</div>
+
+<!-- ───────── VISTA 3 ───────── -->
+<h2>3 · Tooltip de interacción (arista)</h2>
+<p class="sub">Equivale a Fig. 5 (From / To / Type / Text). Al pasar el cursor por una arista.</p>
+<div class="two">
+  <div>
+    <h3>Cómo se lee</h3>
+    <ul>
+      <li>Muestra <b>quién → a quién</b>, el <b>tipo</b> (comentó / asignó / cerró) y el <b>texto</b>.</li>
+      <li>Convierte la red abstracta en algo legible — el “por qué” de cada arista.</li>
+      <li>Reutiliza el hilo de comentarios + issue_events que ya servimos.</li>
+    </ul>
+  </div>
+  <div class="mock" style="display:flex;justify-content:center;align-items:center;min-height:150px">
+    <div class="tip">
+      <div style="color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">interacción</div>
+      <div>De: <b>tusharkrbarman</b> → A: <b>keithc-ca</b></div>
+      <div style="margin:3px 0"><span class="pill warn">comentó</span> · #10377 · 2023-04-18</div>
+      <div style="color:#c9d1d9">“Rebased and addressed the review comments, this should be ready for another look.”</div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────── VISTA 4 ───────── -->
+<h2>4 · Camino de bug tossing / influencia</h2>
+<p class="sub">Equivale a Fig. 6 (forward paths + alcance). Aprovecha la cadena de <code>bug_timeline</code>.</p>
+<div class="two">
+  <div>
+    <h3>Cómo se lee</h3>
+    <ul>
+      <li>El <b>recorrido</b> de un issue: quién lo abrió → cadena de reasignaciones → quién lo cerró.</li>
+      <li>Mide “influencia” como el paper: ¿qué dev alcanza/resuelve más issues?</li>
+      <li>Hace visible el <b>bug tossing</b> (el issue rebota entre devs antes de cerrarse).</li>
+    </ul>
+  </div>
+  <div class="mock">
+    <div class="mock-cap">Mockup · recorrido del issue #10377</div>
+    <svg viewBox="0 0 460 130" width="100%">
+      <g stroke="#3a4250" stroke-width="2" marker-end="url(#a)">
+        <line x1="60" y1="65" x2="130" y2="65"/><line x1="160" y1="65" x2="230" y2="65"/>
+        <line x1="260" y1="65" x2="330" y2="65"/><line x1="360" y1="65" x2="410" y2="65"/>
+      </g>
+      <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+        <path d="M0,0 L8,4 L0,8 z" fill="#3a4250"/></marker></defs>
+      <g text-anchor="middle" font-size="9">
+        <circle cx="45" cy="65" r="14" fill="#34d399"/><text x="45" y="68" fill="#062a1c" font-weight="700">abrió</text>
+        <text x="45" y="95" fill="#8b949e">keithc</text>
+        <polygon points="145,52 158,78 132,78" fill="#60a5fa"/><text x="145" y="95" fill="#8b949e">ohbus</text>
+        <polygon points="245,52 258,78 232,78" fill="#60a5fa"/><text x="245" y="95" fill="#8b949e">tusharkr</text>
+        <polygon points="345,52 358,78 332,78" fill="#60a5fa"/><text x="345" y="95" fill="#8b949e">prajwal</text>
+        <circle cx="423" cy="65" r="14" fill="#c084fc"/><text x="423" y="68" fill="#2a0d33" font-weight="700">cerró</text>
+        <text x="423" y="95" fill="#8b949e">keithc</text>
+      </g>
+      <text x="230" y="120" text-anchor="middle" font-size="10" fill="#fbbf24">3 reasignaciones antes del cierre · bug tossing</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ───────── DECISIÓN ───────── -->
+<h2>Para decidir</h2>
+<div class="card">
+  <table>
+    <tr><th>Vista</th><th>Valor</th><th>Coste</th><th>Recomendación</th></tr>
+    <tr><td><b>1 · Red de colaboración</b></td><td>alto — el núcleo del paper, la “red social” de devs</td><td>medio (nuevo endpoint de aristas dev-dev + lienzo)</td><td><span class="pill ok">construir 1.º</span></td></tr>
+    <tr><td><b>4 · Camino de tossing</b></td><td>alto — ya tienes los datos exactos (timeline)</td><td>bajo (render del array que ya devuelve /timeline)</td><td><span class="pill ok">rápido, alto impacto</span></td></tr>
+    <tr><td><b>2 · Tendencia temporal</b></td><td>medio — contexto, evolución</td><td>bajo-medio (agregación por mes)</td><td><span class="pill warn">opcional</span></td></tr>
+    <tr><td><b>3 · Tooltip de arista</b></td><td>medio — depende de la vista 1</td><td>bajo (si existe la vista 1)</td><td><span class="pill warn">junto con la 1</span></td></tr>
+  </table>
+  <p class="sub" style="margin-top:10px">
+    <b>Sugerencia:</b> empezar por la <b>4 (camino de tossing)</b> porque los datos ya están en
+    <code>/report/{id}/timeline</code> (coste casi nulo), y luego la <b>1 (red de colaboración)</b>
+    como vista nueva — es la que más se parece al paper y la que da el salto a “analítica de la red social del repo”.
+    Diferencia con el paper: en vez de sentimiento, codificamos <b>rol</b> (MEMBER/CONTRIBUTOR/NONE), que es señal
+    estructural y no requiere un modelo de sentimiento.
+  </p>
+</div>
+
+<p class="sub" style="margin-top:24px">
+  Fuente: Jess, N. &amp; Bayhan, H. G. (2024). <i>Visualizing the Evolution of Twitter (X.com)
+  Conversations</i>. arXiv:2407.03484. Figuras 2–6.
+</p>
+
+</div>
+</body>
+</html>

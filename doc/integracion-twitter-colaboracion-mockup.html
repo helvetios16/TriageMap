@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TriageMap · Integrar las vistas de Twitter/X en el layout A+C</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#11161d;--line:#21262d;--line2:#30363d;
+    --tx:#e2e8f0;--mut:#8b949e;--dim:#6b7280;--ind:#818cf8;--ind2:#6366f1;
+    --green:#34d399;--blue:#60a5fa;--amber:#fbbf24;--purple:#c084fc;--red:#fb7185;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,system-ui,sans-serif}
+  .wrap{max-width:1060px;margin:0 auto;padding:30px 22px 80px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:30px 0 8px}
+  h3{font-size:13px;margin:0 0 6px}
+  .lead{color:var(--mut);font-size:13px}
+  .sub{color:var(--mut);font-size:12.5px;margin:2px 0 10px}
+  a{color:var(--ind)}
+  code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  .card{background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:16px;margin:14px 0}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+  ul{margin:6px 0 0;padding-left:18px}li{margin:3px 0;font-size:13px}
+  .new{display:inline-block;font-size:9px;font-weight:700;color:#7dd3fc;background:rgba(56,189,248,.12);border:1px solid #2a5a73;border-radius:999px;padding:1px 6px;text-transform:uppercase;letter-spacing:.4px}
+  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--mut)}
+
+  /* wireframe */
+  .screen{background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .bar{height:30px;background:#161b22;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 9px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#30363d}
+  .crumb{font-size:9.5px;color:var(--dim);margin-left:6px}
+  .toggle{margin-left:auto;display:flex;gap:3px}
+  .tg{font-size:9px;padding:2px 8px;border-radius:5px;border:1px solid var(--line2);background:#0d1117;color:var(--mut)}
+  .tg.on{color:#7dd3fc;border-color:#2a5a73;background:rgba(56,189,248,.12)}
+  .stage{display:flex;gap:7px;padding:7px;height:360px}
+  .col{display:flex;flex-direction:column;gap:7px}
+  .region{border:1px dashed var(--line2);border-radius:7px;padding:8px 9px;position:relative;display:flex;flex-direction:column;min-height:40px}
+  .region .lab{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+  .region .desc{font-size:9px;color:var(--dim);margin-top:2px;line-height:1.4}
+  .personas{border-color:#3a3f7a;background:rgba(99,102,241,.06)} .personas .lab{color:var(--ind)}
+  .topicos{border-color:#1e4d3a;background:rgba(52,211,153,.06)} .topicos .lab{color:var(--green)}
+  .centro{border-color:#2a5a73;background:rgba(56,189,248,.05);align-items:center} .centro .lab{color:#7dd3fc}
+  .bug{border-color:#5b2f6e;background:rgba(192,132,252,.08)} .bug .lab{color:var(--purple)}
+  .grow{flex:1}
+  .center-justify{justify-content:center;text-align:center}
+  .minitabs{display:flex;gap:3px;margin-top:5px;flex-wrap:wrap}
+  .mt{font-size:8.5px;padding:2px 6px;border-radius:4px;border:1px solid var(--line2);background:#0d1117;color:var(--mut)}
+  .mt.on{color:var(--purple);border-color:#5b2f6e;background:rgba(192,132,252,.12)}
+  .tip{position:absolute;top:14px;right:10px;width:150px;background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:6px 8px;font-size:8.5px;box-shadow:0 6px 20px rgba(0,0,0,.5);z-index:3}
+  .tip b{color:var(--ind)}
+  .leg{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--mut);margin-top:8px}
+  .leg span{display:flex;align-items:center;gap:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Integrar las vistas de Twitter/X en el layout A+C</h1>
+<p class="lead">
+  Las 4 vistas del paper (Jess &amp; Bayhan 2024) <b>no son paneles nuevos sueltos</b>: encajan en los huecos
+  que ya definimos. Lo <span class="new">nuevo</span> = lo que viene del paper.
+</p>
+
+<div class="card">
+  <h3>Dónde cae cada vista del paper</h3>
+  <table>
+    <tr><th>Vista del paper</th><th>Dónde encaja en A+C</th><th>Cómo</th></tr>
+    <tr>
+      <td><b>1 · Red de colaboración</b> (node-link dinámico)</td>
+      <td><b>Centro</b> — toggle en el lienzo héroe</td>
+      <td>El centro alterna <code>Cluster ⇄ Colaboración</code>. Mismo lienzo, otro grafo (nodos=devs, aristas=interacción).</td>
+    </tr>
+    <tr>
+      <td><b>2 · Tendencia temporal</b> (líneas)</td>
+      <td><b>Riel der</b> (tópicos / <i>tiempo</i>)</td>
+      <td>Mini‑chart de actividad (comentarios/asignaciones/cierres) por mes, junto a nubes y árbol.</td>
+    </tr>
+    <tr>
+      <td><b>3 · Tooltip de arista</b> (From/To/Type/Text)</td>
+      <td><b>Dentro</b> de la red de colaboración</td>
+      <td>Al pasar el cursor por una arista — no ocupa espacio fijo.</td>
+    </tr>
+    <tr>
+      <td><b>4 · Camino de bug tossing</b> (forward path)</td>
+      <td><b>Detalle del bug</b> → tab <i>Historia</i></td>
+      <td>Ya es la timeline que tienes; se dibuja como recorrido horizontal abrió→reasignaciones→cerró.</td>
+    </tr>
+  </table>
+</div>
+
+<h2>Wireframe — centro en modo “Colaboración”</h2>
+<div class="screen">
+  <div class="bar">
+    <span class="dot"></span><span class="dot"></span>
+    <span class="crumb">Mapa › Cluster #12 › Bug #10377</span>
+    <span class="toggle"><span class="tg">Cluster</span><span class="tg on">Colaboración ✦</span></span>
+  </div>
+  <div class="stage">
+    <!-- IZQ personas -->
+    <div class="col" style="width:23%">
+      <div class="region personas"><span class="lab">Overview del cluster</span></div>
+      <div class="region personas grow">
+        <span class="lab">Perfil del dev ◂ nodo</span>
+        <span class="desc">al clicar un nodo de la red, aquí sale su perfil + issues que cerró</span>
+      </div>
+    </div>
+    <!-- CENTRO: red de colaboración + tooltip, y debajo el bug -->
+    <div class="col grow">
+      <div class="region centro" style="flex:1.5;position:relative">
+        <span class="lab" style="position:absolute;top:7px;left:9px">Red de colaboración <span class="new">paper</span></span>
+        <!-- tooltip de arista (vista 3) -->
+        <div class="tip">
+          <div style="color:var(--mut)">interacción <span class="new">paper</span></div>
+          tusharkr <b>→</b> keithc · <b>comentó</b><br>#10377 · “rebased &amp; addressed review…”
+        </div>
+        <svg viewBox="0 0 360 200" width="86%" style="margin-top:6px">
+          <g stroke="#3a4250" stroke-width="1.3" opacity=".75">
+            <line x1="180" y1="105" x2="110" y2="55"/><line x1="180" y1="105" x2="260" y2="60"/>
+            <line x1="180" y1="105" x2="120" y2="160"/><line x1="180" y1="105" x2="255" y2="155"/>
+            <line x1="110" y1="55" x2="260" y2="60"/><line x1="120" y1="160" x2="255" y2="155"/>
+            <line x1="110" y1="55" x2="55" y2="105"/><line x1="260" y1="60" x2="310" y2="105"/>
+          </g>
+          <g>
+            <rect x="168" y="93" width="24" height="24" rx="3" fill="#34d399" stroke="#0d1117" stroke-width="2"/>
+            <polygon points="110,44 121,66 99,66" fill="#60a5fa" stroke="#0d1117" stroke-width="2"/>
+            <rect x="251" y="51" width="18" height="18" rx="3" fill="#34d399" stroke="#0d1117" stroke-width="2"/>
+            <circle cx="120" cy="160" r="8" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+            <polygon points="255,143 266,165 244,165" fill="#60a5fa" stroke="#0d1117" stroke-width="2"/>
+            <circle cx="55" cy="105" r="6" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+            <circle cx="310" cy="105" r="7" fill="#8b949e" stroke="#0d1117" stroke-width="2"/>
+          </g>
+        </svg>
+        <span class="desc" style="position:absolute;bottom:6px">nodo=dev · forma/color=rol · tamaño=actividad · arista=comenta/asigna/cierra</span>
+      </div>
+      <!-- bug detalle, tab Historia = camino de tossing (vista 4) -->
+      <div class="region bug" style="flex:1">
+        <span class="lab">Bug #10377 · detalle</span>
+        <div class="minitabs"><span class="mt">Resumen</span><span class="mt on">Historia <span class="new">paper</span></span><span class="mt">Comentarios</span><span class="mt">Términos</span></div>
+        <svg viewBox="0 0 380 60" width="100%" style="margin-top:6px">
+          <g stroke="#3a4250" stroke-width="2" marker-end="url(#a)">
+            <line x1="40" y1="30" x2="95" y2="30"/><line x1="120" y1="30" x2="175" y2="30"/>
+            <line x1="200" y1="30" x2="255" y2="30"/><line x1="280" y1="30" x2="330" y2="30"/>
+          </g>
+          <defs><marker id="a" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#3a4250"/></marker></defs>
+          <g text-anchor="middle" font-size="8">
+            <circle cx="28" cy="30" r="11" fill="#34d399"/><text x="28" y="33" fill="#062a1c" font-weight="700">abrió</text>
+            <polygon points="107,21 117,39 97,39" fill="#60a5fa"/><text x="107" y="52" fill="#8b949e">ohbus</text>
+            <polygon points="187,21 197,39 177,39" fill="#60a5fa"/><text x="187" y="52" fill="#8b949e">tusharkr</text>
+            <polygon points="267,21 277,39 257,39" fill="#60a5fa"/><text x="267" y="52" fill="#8b949e">prajwal</text>
+            <circle cx="345" cy="30" r="11" fill="#c084fc"/><text x="345" y="33" fill="#2a0d33" font-weight="700">cerró</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <!-- DER tópicos + tiempo -->
+    <div class="col" style="width:27%">
+      <div class="region topicos"><span class="lab">Nubes (tabs)</span><span class="desc">temas · términos · autores</span></div>
+      <div class="region topicos">
+        <span class="lab">Tendencia temporal <span class="new">paper</span></span>
+        <svg viewBox="0 0 200 70" width="100%" style="margin-top:4px">
+          <line x1="10" y1="58" x2="195" y2="58" stroke="#21262d"/>
+          <line x1="130" y1="8" x2="130" y2="58" stroke="#fb7185" stroke-dasharray="3 3" opacity=".7"/>
+          <polyline fill="none" stroke="#60a5fa" stroke-width="1.6" points="10,48 45,38 80,40 115,24 150,30 195,34"/>
+          <polyline fill="none" stroke="#34d399" stroke-width="1.6" points="10,55 45,50 80,46 115,42 150,22 195,30"/>
+        </svg>
+      </div>
+      <div class="region topicos grow"><span class="lab">Árbol de tópicos</span></div>
+    </div>
+  </div>
+</div>
+<div class="leg">
+  <span><svg width="13" height="13"><rect x="2" y="2" width="9" height="9" fill="#34d399"/></svg> miembro</span>
+  <span><svg width="13" height="13"><polygon points="6,2 11,11 1,11" fill="#60a5fa"/></svg> contribuidor</span>
+  <span><svg width="13" height="13"><circle cx="6" cy="6" r="5" fill="#8b949e"/></svg> externo</span>
+  <span><span class="new">paper</span> = aporte del artículo Twitter/X</span>
+</div>
+
+<h2>Lo que cambia respecto al A+C base</h2>
+<div class="card">
+  <ul>
+    <li><b>Centro con toggle</b> <code>Cluster ⇄ Colaboración</code>: el mismo lienzo héroe ahora puede mostrar el grafo de bugs del cluster <i>o</i> la <b>red social de devs</b> (vista 1). <span class="new">paper</span></li>
+    <li><b>Clic en un nodo (dev)</b> de la red → el <b>riel izq</b> muestra su perfil (reusa “Perfil + Recomendados”). El centro y el riel quedan enlazados.</li>
+    <li><b>Tooltip de arista</b> sobre la red (vista 3) — sin panel extra. <span class="new">paper</span></li>
+    <li><b>Riel der</b> gana un mini‑chart <b>Tendencia temporal</b> (vista 2), junto a nubes y árbol. <span class="new">paper</span></li>
+    <li><b>Tab “Historia”</b> del detalle del bug = el <b>camino de bug tossing</b> (vista 4) — ya tienes los datos en <code>/timeline</code>. <span class="new">paper</span></li>
+  </ul>
+  <p class="sub" style="margin-top:8px">
+    Diferencia con el paper: codificamos <b>rol</b> (MEMBER/CONTRIBUTOR/NONE) en vez de sentimiento — señal estructural,
+    sin modelo de sentimiento.
+  </p>
+</div>
+
+<div class="card">
+  <h3>Orden sugerido (cuando implementemos)</h3>
+  <ul>
+    <li>1. <b>Historia (tossing)</b> en el detalle del bug — coste casi nulo, datos en <code>/timeline</code>.</li>
+    <li>2. <b>Tendencia temporal</b> en el riel der — agregación por mes de <code>bug_timeline</code>.</li>
+    <li>3. <b>Red de colaboración</b> + toggle en el centro — endpoint nuevo de aristas dev‑dev (la pieza grande).</li>
+    <li>4. <b>Tooltip de arista</b> — sale “gratis” una vez exista la red.</li>
+  </ul>
+</div>
+
+<p class="sub" style="margin-top:18px">Refs: Jess &amp; Bayhan (2024) arXiv:2407.03484 · RepoTale (Huang, Liu, Ma) Fig. 1.</p>
+
+</div>
+</body>
+</html>
