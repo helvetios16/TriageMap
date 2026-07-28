@@ -12,7 +12,6 @@ import RecommendPanel from '@/components/RecommendPanel.vue'
 import DeveloperProfile from '@/components/DeveloperProfile.vue'
 import ClusterOverview from '@/components/ClusterOverview.vue'
 import WordcloudTabs from '@/components/WordcloudTabs.vue'
-import ActivityChart from '@/components/ActivityChart.vue'
 import { clusterColor, clusterRgba } from '@/utils/colors'
 import { useTheme } from '@/composables/useTheme'
 import { api, type ClusterTerm, type ClusterDeveloper } from '@/api'
@@ -22,10 +21,13 @@ const route = useRoute()
 const router = useRouter()
 
 // ── Vista única ───────────────────────────────────────────────────────────────
-// Todo vive en UN componente. El router solo refleja el estado en la URL
-// (deep-linking); como todas las rutas montan este mismo componente, navegar
-// entre mapa y cluster NO remonta la página: solo cambian los paneles.
-const isMap = computed(() => store.viewMode === 'clusters')
+// Todo vive en UN componente Y en UN solo armazón: los dos rieles, el lienzo
+// central y el detalle bajo el lienzo están presentes desde el primer render y
+// nunca se montan ni se desmontan. Abrir un cluster o una incidencia solo
+// rellena paneles que ya ocupaban su sitio, así que la geometría de la pantalla
+// no cambia y el analista no pierde el punto de referencia.
+// El router solo refleja el estado en la URL (deep-linking).
+const hasCluster = computed(() => store.selectedClusterId != null)
 
 // ── Tema claro/oscuro ─────────────────────────────────────────────────────────
 // Fuente única de verdad compartida (los lienzos Sigma también la observan).
@@ -122,16 +124,17 @@ function toggleComponentFilter(name: string) {
   store.componentFilter = s
 }
 
-// ── Navegación in-place (sin cambiar de página) ───────────────────────────────
-// El mapa de clusters NUNCA se desmonta: abrir un cluster solo lo resalta en el
-// mapa (resto atenuado) y abre el panel lateral con su detalle.
+// ── Navegación in-place (sin cambiar de página ni de armazón) ─────────────────
+// El mapa de clusters NUNCA se desmonta: sigue en el riel derecho, con el
+// cluster activo resaltado y el resto atenuado. Abrir un cluster solo rellena
+// los paneles y pasa el lienzo central del mapa al grafo del cluster.
 async function openCluster(cid: number) {
   await store.loadCluster(cid)
   store.spotlightCluster(cid) // resalta el cluster activo en el mapa, atenúa el resto
   syncUrl()
 }
 async function backToMap() {
-  await store.loadPoints()
+  await store.loadPoints() // deja centerView en 'map'
   store.clearClusterFocus() // devuelve el mapa a su estado pleno
   syncUrl()
 }
@@ -152,18 +155,20 @@ function closeBug() {
   store.clearSelectedBug()
 }
 function onTreeSelect(clusterId: number) {
-  // En el mapa, seleccionar en el árbol abre el cluster in-place.
+  // Seleccionar en el árbol abre el cluster in-place, sin cerrar el panel.
   openCluster(clusterId)
 }
 
-// ── Árbol de clusters (panel lateral, modo mapa) ──────────────────────────────
+// ── Árbol de tópicos (panel deslizante, disponible siempre) ───────────────────
 const showTree = ref(false)
 watch(showTree, (open) => {
-  if (!open) store.clearClusterFocus()
+  // Al cerrarlo solo se limpia el realce si no hay cluster abierto: con uno
+  // abierto el spotlight pertenece al estado de la sesión, no al panel.
+  if (!open && !hasCluster.value) store.clearClusterFocus()
   if (open) showDevs.value = false // mutuamente excluyentes
 })
 
-// ── Perfiles de desarrollador (panel lateral global, modo mapa) ───────────────
+// ── Perfiles de desarrollador (panel deslizante, disponible siempre) ──────────
 // Vista repo-wide de capacidad por fusión tardía (tópicos + subsistemas resueltos).
 const showDevs = ref(false)
 watch(showDevs, (open) => {
@@ -186,9 +191,9 @@ function clearHover() {
 }
 function handleNodeHover(key: string | null) {
   if (hoverTimeout) clearTimeout(hoverTimeout)
-  // El preview de cluster al pasar el cursor solo aplica en el mapa (sin cluster
-  // abierto); con un cluster abierto el panel ya muestra su detalle.
-  if (!key || !isMap.value) {
+  // El preview solo aparece mientras no hay cluster abierto; con uno abierto los
+  // paneles ya muestran su detalle y la tarjeta taparía el riel derecho.
+  if (!key || hasCluster.value) {
     clearHover()
     return
   }
@@ -224,7 +229,7 @@ async function syncFromRoute() {
   const id = route.params.id != null ? Number(route.params.id) : null
   const bugId = route.params.bugId != null ? Number(route.params.bugId) : null
   if (id == null) {
-    if (!isMap.value) {
+    if (hasCluster.value) {
       await store.loadPoints()
       store.clearClusterFocus()
     }
@@ -252,7 +257,7 @@ watch(() => [route.params.id, route.params.bugId], () => syncFromRoute())
 function handleKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   if (store.selectedBug) closeBug()
-  else if (!isMap.value) backToMap()
+  else if (hasCluster.value) backToMap()
 }
 
 onMounted(async () => {
@@ -271,62 +276,72 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
         <span class="brand-name">TriageMap</span>
       </div>
       <span class="sep-v" />
+      <!-- Migas siempre con los tres niveles: los que aún no tienen selección se
+           muestran atenuados en lugar de desaparecer, así la barra no se mueve. -->
       <div class="breadcrumb">
-        <button class="crumb" :class="{ 'crumb-current': isMap }" :disabled="isMap" @click="backToMap">
+        <button
+          class="crumb"
+          :class="{ 'crumb-current': !hasCluster }"
+          :disabled="!hasCluster"
+          @click="backToMap"
+        >
           Mapa semántico
         </button>
-        <template v-if="!isMap">
-          <span class="sep">›</span>
-          <button
-            class="crumb"
-            :class="{ 'crumb-current': !store.selectedBug }"
-            :disabled="!store.selectedBug"
-            @click="closeBug"
-          >
-            Cluster {{ store.selectedClusterId }}
-          </button>
-        </template>
-        <template v-if="store.selectedBug">
-          <span class="sep">›</span>
-          <span class="crumb crumb-current">Bug {{ store.selectedBug.bug_id }}</span>
-        </template>
+        <span class="sep">›</span>
+        <button
+          class="crumb"
+          :class="{ 'crumb-current': hasCluster && !store.selectedBug, 'crumb-empty': !hasCluster }"
+          :disabled="!store.selectedBug"
+          @click="closeBug"
+        >
+          Cluster {{ store.selectedClusterId ?? '—' }}
+        </button>
+        <span class="sep">›</span>
+        <span
+          class="crumb"
+          :class="{ 'crumb-current': !!store.selectedBug, 'crumb-empty': !store.selectedBug }"
+        >
+          Bug {{ store.selectedBug?.bug_id ?? '—' }}
+        </span>
       </div>
 
-      <!-- Árbol de tópicos: en el mapa enfoca clusters -->
-      <button
-        v-if="isMap"
-        class="crumb tree-toggle"
-        :class="{ active: showTree }"
-        @click="showTree = !showTree"
-      >
+      <!-- Árbol de tópicos: panel deslizante sobre el armazón -->
+      <button class="crumb tree-toggle" :class="{ active: showTree }" @click="showTree = !showTree">
         {{ showTree ? '✕ Árbol de tópicos' : '⌗ Árbol de tópicos' }}
       </button>
 
-      <!-- Perfiles de desarrollador: capacidad repo-wide (modo mapa) -->
-      <button
-        v-if="isMap"
-        class="crumb tree-toggle"
-        :class="{ active: showDevs }"
-        @click="showDevs = !showDevs"
-      >
+      <!-- Perfiles de desarrollador: capacidad repo-wide -->
+      <button class="crumb tree-toggle" :class="{ active: showDevs }" @click="showDevs = !showDevs">
         {{ showDevs ? '✕ Perfiles' : '◍ Perfiles' }}
       </button>
 
-      <!-- Toggle del centro: grafo del cluster ↔ red de colaboración (paper Twitter/X) -->
-      <div v-if="!isMap" class="center-toggle">
-        <button :class="{ on: store.centerView === 'cluster' }" @click="store.setCenterView('cluster')">
+      <!-- Único control que cambia el lienzo central: mapa ↔ cluster ↔ colaboración -->
+      <div class="center-toggle">
+        <button :class="{ on: store.centerView === 'map' }" @click="store.setCenterView('map')">
+          Mapa
+        </button>
+        <button
+          :class="{ on: store.centerView === 'cluster' }"
+          :disabled="!hasCluster"
+          @click="store.setCenterView('cluster')"
+        >
           Cluster
         </button>
-        <button :class="{ on: store.centerView === 'collab' }" @click="store.setCenterView('collab')">
+        <button
+          :class="{ on: store.centerView === 'collab' }"
+          :disabled="!hasCluster"
+          @click="store.setCenterView('collab')"
+        >
           Colaboración
         </button>
       </div>
 
-      <div v-if="!isMap" class="search-box">
+      <div class="search-box">
         <input
           v-model="store.searchQuery"
           type="text"
-          placeholder="Buscar bug (summary, ID, kw)..."
+          :disabled="!hasCluster"
+          :placeholder="hasCluster ? 'Buscar bug (summary, ID, kw)...' : 'Buscar bug (abre un cluster)'"
           class="search-input"
         />
         <button v-if="store.searchQuery" class="clear-search" @click="store.searchQuery = ''">✕</button>
@@ -347,145 +362,161 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
     </header>
 
     <div class="main">
-      <!-- Layout A+C (ver doc/layout-variantes-mockups.html):
-           · Sin cluster → el mapa ocupa todo el centro.
-           · Con cluster → 3 columnas: riel izq (personas) | CENTRO (grafo arriba +
-             detalle del bug abajo) | riel der (tópicos). El detalle solo ocupa el
-             ancho del centro; los rieles quedan a toda altura. -->
+      <!-- Armazón fijo de tres columnas (ver doc/layout-variantes-mockups.html):
+           riel izq (personas) | CENTRO (lienzo arriba + detalle de la incidencia
+           abajo) | riel der (tópicos). Las tres columnas existen desde el primer
+           render, con o sin cluster abierto: los paneles sin datos muestran su
+           marcador de posición en vez de desaparecer, de modo que abrir un
+           cluster o una incidencia no reacomoda nada. -->
       <div class="workspace">
-        <!-- SIN CLUSTER: mapa de clusters a pantalla completa -->
-        <GraphCanvas
-          v-if="isMap"
-          :graph="mapGraph"
-          mode="map"
-          class="map-full"
-          @click-node="handleMapNodeClick"
-          @hover-node="handleNodeHover"
-          @click-stage="handleMapStageClick"
-        />
-
-        <!-- CON CLUSTER: rieles + centro -->
-        <template v-else>
-          <!-- RIEL IZQUIERDO · personas/repo -->
-          <aside class="rail rail-left">
-            <div class="rail-block">
-              <ClusterOverview />
-            </div>
-            <div v-if="store.selectedBug" class="rail-block grow scroll">
-              <RecommendPanel
-                embedded
-                :recommendation="store.recommendations"
-                @select-bug="(id: number) => store.selectBug(id)"
-              />
-            </div>
-          </aside>
-
-          <!-- CENTRO · grafo (cluster ↔ colaboración) arriba + detalle del bug abajo -->
-          <div class="center">
-            <div class="center-canvas">
-              <GraphCanvas
-                v-if="store.centerView === 'cluster'"
-                :graph="clusterSigmaGraph"
-                mode="cluster"
-                class="fill"
-                @click-node="handleClusterNodeClick"
-                @click-stage="closeBug"
-              />
-              <CollaborationGraph v-else class="fill" />
-
-              <!-- Filtro por estado (solo grafo del cluster): mostrar abiertos/cerrados -->
-              <div v-if="store.centerView === 'cluster'" class="status-filter">
-                <button :class="{ on: store.statusFilter === 'all' }" @click="store.statusFilter = 'all'">
-                  Todos
-                </button>
-                <button
-                  class="open"
-                  :class="{ on: store.statusFilter === 'open' }"
-                  @click="store.statusFilter = store.statusFilter === 'open' ? 'all' : 'open'"
-                >
-                  ● Abiertos <b>{{ statusCounts.open }}</b>
-                </button>
-                <button
-                  class="closed"
-                  :class="{ on: store.statusFilter === 'closed' }"
-                  @click="store.statusFilter = store.statusFilter === 'closed' ? 'all' : 'closed'"
-                >
-                  ● Cerrados <b>{{ statusCounts.closed }}</b>
-                </button>
-              </div>
-
-              <!-- Filtro por componente/subsistema (solo grafo del cluster) -->
-              <div v-if="store.centerView === 'cluster' && componentCounts.length > 1" class="component-filter">
-                <button
-                  v-for="[name, count] in componentCounts"
-                  :key="name"
-                  :class="{ on: store.componentFilter.has(name) }"
-                  :title="`Filtrar por ${name}`"
-                  @click="toggleComponentFilter(name)"
-                >
-                  {{ name }} <b>{{ count }}</b>
-                </button>
-              </div>
-            </div>
-            <section v-if="store.selectedBug" class="center-detail">
-              <BugDetail @close="closeBug" />
-            </section>
+        <!-- RIEL IZQUIERDO · personas/repo -->
+        <aside class="rail rail-left">
+          <div class="rail-block">
+            <ClusterOverview v-if="hasCluster" />
+            <p v-else class="empty">
+              Sin cluster abierto. Haz clic en una zona del mapa para ver su tamaño y
+              quiénes lo sostienen.
+            </p>
           </div>
+          <div class="rail-block grow scroll">
+            <RecommendPanel
+              v-if="store.selectedBug"
+              embedded
+              :recommendation="store.recommendations"
+              @select-bug="(id: number) => store.selectBug(id)"
+            />
+            <p v-else class="empty">
+              Sonda de predicción. Abre una incidencia para ver los candidatos, su
+              evidencia y el contraste con el cerrador real.
+            </p>
+          </div>
+        </aside>
 
-          <!-- RIEL DERECHO · mapa de clusters + tópicos/tiempo -->
-          <aside class="rail rail-right">
-            <div class="rail-block">
-              <h4 class="rail-h">Mapa de clusters <small>· clic para cambiar</small></h4>
-              <div class="rail-map">
-                <GraphCanvas
-                  :graph="mapGraph"
-                  mode="map"
-                  class="fill"
-                  @click-node="handleMapNodeClick"
-                  @click-stage="handleMapStageClick"
-                />
-              </div>
+        <!-- CENTRO · lienzo (mapa ↔ cluster ↔ colaboración) + detalle de la incidencia -->
+        <div class="center">
+          <div class="center-canvas">
+            <GraphCanvas
+              v-if="store.centerView === 'map'"
+              :graph="mapGraph"
+              mode="map"
+              class="fill"
+              @click-node="handleMapNodeClick"
+              @hover-node="handleNodeHover"
+              @click-stage="handleMapStageClick"
+            />
+            <GraphCanvas
+              v-else-if="store.centerView === 'cluster'"
+              :graph="clusterSigmaGraph"
+              mode="cluster"
+              class="fill"
+              @click-node="handleClusterNodeClick"
+              @click-stage="closeBug"
+            />
+            <CollaborationGraph v-else class="fill" />
+
+            <!-- Filtro por estado (solo grafo del cluster): mostrar abiertos/cerrados -->
+            <div v-if="store.centerView === 'cluster'" class="status-filter">
+              <button :class="{ on: store.statusFilter === 'all' }" @click="store.statusFilter = 'all'">
+                Todos
+              </button>
+              <button
+                class="open"
+                :class="{ on: store.statusFilter === 'open' }"
+                @click="store.statusFilter = store.statusFilter === 'open' ? 'all' : 'open'"
+              >
+                ● Abiertos <b>{{ statusCounts.open }}</b>
+              </button>
+              <button
+                class="closed"
+                :class="{ on: store.statusFilter === 'closed' }"
+                @click="store.statusFilter = store.statusFilter === 'closed' ? 'all' : 'closed'"
+              >
+                ● Cerrados <b>{{ statusCounts.closed }}</b>
+              </button>
             </div>
-            <div class="rail-block grow">
-              <WordcloudTabs />
+
+            <!-- Filtro por componente/subsistema (solo grafo del cluster) -->
+            <div v-if="store.centerView === 'cluster' && componentCounts.length > 1" class="component-filter">
+              <button
+                v-for="[name, count] in componentCounts"
+                :key="name"
+                :class="{ on: store.componentFilter.has(name) }"
+                :title="`Filtrar por ${name}`"
+                @click="toggleComponentFilter(name)"
+              >
+                {{ name }} <b>{{ count }}</b>
+              </button>
             </div>
-            <div class="rail-block">
-              <ActivityChart />
+          </div>
+          <!-- El detalle tiene su sitio reservado siempre: seleccionar una
+               incidencia lo rellena, no lo hace aparecer. -->
+          <section class="center-detail">
+            <BugDetail v-if="store.selectedBug" @close="closeBug" />
+            <p v-else class="empty center-empty">
+              Detalle de la incidencia: resumen, historia y comentarios. Haz clic en un
+              nodo del grafo del cluster para abrirla aquí.
+            </p>
+          </section>
+        </div>
+
+        <!-- RIEL DERECHO · mapa de clusters + tópicos -->
+        <aside class="rail rail-right">
+          <div class="rail-block">
+            <h4 class="rail-h">Mapa de clusters <small>· clic para cambiar</small></h4>
+            <!-- Mientras el mapa ocupa el lienzo central no se duplica el
+                 renderizador: el bloque conserva su alto y solo cede el turno. -->
+            <div class="rail-map">
+              <GraphCanvas
+                v-if="store.centerView !== 'map'"
+                :graph="mapGraph"
+                mode="map"
+                class="fill"
+                @click-node="handleMapNodeClick"
+                @click-stage="handleMapStageClick"
+              />
+              <p v-else class="empty map-ceded">El mapa está en el lienzo central.</p>
             </div>
-            <div class="rail-block grow">
-              <h4 class="rail-h">Árbol del cluster</h4>
-              <div class="rail-scroll">
-                <DendrogramTree
-                  v-if="store.dendrogram"
-                  :key="`dendro-${store.selectedClusterId}`"
-                  :tree="store.dendrogram"
-                  :cluster-id="store.selectedClusterId"
-                />
-              </div>
+          </div>
+          <div class="rail-block grow">
+            <WordcloudTabs v-if="hasCluster" />
+            <p v-else class="empty">
+              Términos distintivos del cluster, de la incidencia y de sus autores.
+            </p>
+          </div>
+          <div class="rail-block grow">
+            <h4 class="rail-h">Árbol del cluster</h4>
+            <div class="rail-scroll">
+              <DendrogramTree
+                v-if="store.dendrogram"
+                :key="`dendro-${store.selectedClusterId}`"
+                :tree="store.dendrogram"
+                :cluster-id="store.selectedClusterId"
+              />
+              <p v-else class="empty">Jerarquía interna del cluster abierto.</p>
             </div>
-          </aside>
-        </template>
+          </div>
+        </aside>
       </div>
     </div>
 
-    <!-- Panel árbol de tópicos global (modo mapa) -->
+    <!-- Panel árbol de tópicos global: se desliza SOBRE el armazón, no lo altera -->
     <Transition name="tree-slide">
-      <aside v-if="isMap && showTree" class="cluster-tree">
+      <aside v-if="showTree" class="cluster-tree">
         <ClusterTreePanel @select="onTreeSelect" />
       </aside>
     </Transition>
 
-    <!-- Panel perfiles de desarrollador (modo mapa, lado izquierdo) -->
+    <!-- Panel perfiles de desarrollador (lado izquierdo, también superpuesto) -->
     <Transition name="devs-slide">
-      <aside v-if="isMap && showDevs" class="dev-rail">
+      <aside v-if="showDevs" class="dev-rail">
         <DeveloperProfile @close="showDevs = false" @select-cluster="onDevSelectCluster" />
       </aside>
     </Transition>
 
-    <!-- Preview de cluster al pasar el cursor (modo mapa) -->
+    <!-- Preview de cluster al pasar el cursor (mientras no hay cluster abierto) -->
     <Transition name="panel">
       <div
-        v-if="isMap && hoveredClusterPreview"
+        v-if="!hasCluster && hoveredClusterPreview"
         :key="`cluster-preview-${hoveredClusterPreview.cluster_id}`"
         class="cluster-preview-card"
       >
@@ -531,9 +562,11 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 
     <footer class="legend">
       <span class="legend-hint">
-        {{ isMap
+        {{ store.centerView === 'map'
           ? 'Cada punto es un bug · color = cluster · clic en una zona para explorarla'
-          : 'Clic en un bug (árbol o grafo) para inspeccionarlo · Esc para volver' }}
+          : store.centerView === 'collab'
+            ? 'Nodos = desarrolladores del cluster · flechas = asignatario → cerrador'
+            : 'Clic en un bug (árbol o grafo) para inspeccionarlo · Esc para volver' }}
       </span>
     </footer>
   </div>
@@ -571,6 +604,8 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .crumb:hover:not(:disabled) { color: #6366f1; background: var(--c-hover); }
 .crumb-current { color: var(--c-tx2); cursor: default; }
 .crumb:disabled { cursor: default; }
+/* Miga sin selección todavía: ocupa su sitio pero no compite por la atención */
+.crumb-empty { color: var(--c-dim2); }
 .sep { color: var(--c-dim2); }
 .tree-toggle { border: 1px solid var(--c-line2); color: var(--c-tx2); border-radius: 6px; padding: 5px 12px; margin-left: 8px; font-size: 12px; }
 .tree-toggle.active { border-color: #6366f1; color: #c7ccff; }
@@ -587,15 +622,23 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .search-box { position: relative; display: flex; align-items: center; margin-left: 12px; width: 260px; }
 .search-input { width: 100%; height: 28px; background: var(--c-bg); border: 1px solid var(--c-line2); border-radius: 6px; padding: 0 26px 0 10px; font-size: 12px; color: var(--c-tx2); }
 .search-input:focus { outline: none; border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.25); background: var(--c-panel); }
+.search-input:disabled { color: var(--c-dim2); cursor: default; }
 .clear-search { position: absolute; right: 8px; background: none; border: none; color: var(--c-mut); cursor: pointer; font-size: 10px; }
 
 .main { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
 
-/* ── Layout A+C ─────────────────────────────────────────────────────────────────
-   Sin cluster: mapa a pantalla completa. Con cluster: riel izq (personas, toda
-   altura) | centro (grafo arriba + detalle del bug abajo) | riel der (tópicos). */
+/* ── Layout A+C, invariante ─────────────────────────────────────────────────────
+   Riel izq (personas, toda altura) | centro (lienzo arriba + detalle abajo) |
+   riel der (tópicos). Las tres columnas y sus bloques conservan su geometría
+   con o sin cluster abierto; lo único que cambia es su contenido. */
 .workspace { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; }
-.map-full { flex: 1; min-width: 0; }
+
+/* Marcador de posición de un panel todavía sin datos */
+.empty {
+  margin: 0; font-size: 12px; line-height: 1.5; color: var(--c-dim2);
+  border: 1px dashed var(--c-line2); border-radius: 8px; padding: 12px;
+}
+.center-empty { margin: 16px; }
 
 .rail {
   display: flex; flex-direction: column; min-height: 0; flex-shrink: 0;
@@ -612,6 +655,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .rail-scroll { flex: 1; min-height: 0; overflow: auto; }
 /* Mini-mapa de clusters acoplado en el riel derecho */
 .rail-map { height: 200px; position: relative; border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; background: var(--c-bg); }
+.map-ceded { border: none; display: grid; place-items: center; height: 100%; text-align: center; }
 
 /* Centro: grafo (arriba) + detalle del bug (abajo, solo bajo el grafo) */
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
@@ -663,8 +707,9 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
   background: none; border: none; color: var(--c-mut); font-size: 12px; cursor: pointer; padding: 5px 12px;
   transition: color 0.15s, background 0.15s;
 }
-.center-toggle button:hover { color: #a5b4fc; }
+.center-toggle button:hover:not(:disabled) { color: #a5b4fc; }
 .center-toggle button.on { background: rgba(56,189,248,0.12); color: #7dd3fc; }
+.center-toggle button:disabled { color: var(--c-dim2); cursor: default; }
 
 
 .cluster-tree {

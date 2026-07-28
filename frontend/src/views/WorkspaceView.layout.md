@@ -5,47 +5,58 @@ Layout **A+C** (ref. RepoTale Fig.1 + paper Twitter/X). Mockups de decisión en
 
 ## Estructura
 
-**Sin cluster** (`isMap`): el mapa de clusters (`<GraphCanvas mode="map">`, clase
-`.map-full`) ocupa todo el centro.
-
-**Con cluster** — 3 zonas (flex):
+**Armazón invariante.** Las tres columnas y sus bloques existen desde el primer
+render, con o sin cluster abierto. Abrir un cluster o una incidencia **rellena**
+paneles que ya ocupaban su sitio; nunca los monta ni los desmonta, así que la
+geometría de la pantalla no cambia y el analista no pierde el punto de
+referencia. Los paneles sin datos muestran un marcador de posición (`.empty`).
 
 ```
 ┌──────────┬─────────────────────────┬──────────┐
 │ rail-left│        center           │rail-right│
-│ 250px    │  ┌ center-canvas ─────┐ │ 320px    │
-│ personas │  │ grafo cluster  OR  │ │ tópicos  │
-│          │  │ red colaboración   │ │          │
+│ 320px    │  ┌ center-canvas ─────┐ │ 420px    │
+│ personas │  │ mapa OR grafo      │ │ mapa mini│
+│          │  │ cluster OR colab   │ │ tópicos  │
 │ Cluster  │  ├ center-detail ─────┤ │ Wordcloud│
 │ Overview │  │ BugDetail (tabs)   │ │ Tabs     │
-│ +Recomend│  │ (solo bajo el      │ │ Activity │
-│          │  │  grafo)            │ │ Chart    │
-│          │  └────────────────────┘ │ Árbol    │
+│ +Recomend│  │ sitio reservado    │ │ Árbol    │
+│          │  └────────────────────┘ │          │
 └──────────┴─────────────────────────┴──────────┘
 ```
 
 | Zona | Clase | Contenido |
 |---|---|---|
-| Riel izq | `.rail-left` | `ClusterOverview` (stats + top devs + dev seleccionado) · `RecommendPanel` (si hay bug) |
-| Centro arriba | `.center-canvas` | `GraphCanvas mode="cluster"` **o** `CollaborationGraph` (según `store.centerView`) |
-| Centro abajo | `.center-detail` | `BugDetail` (tabs Resumen/Historia/Comentarios) — solo si hay bug |
-| Riel der | `.rail-right` | `WordcloudTabs` (temas/términos/autores) · `ActivityChart` · `DendrogramTree` |
+| Riel izq | `.rail-left` | `ClusterOverview` (stats + top devs + dev seleccionado) · `RecommendPanel` |
+| Centro arriba | `.center-canvas` | `GraphCanvas mode="map"`, `GraphCanvas mode="cluster"` **o** `CollaborationGraph` (según `store.centerView`) |
+| Centro abajo | `.center-detail` | `BugDetail` (tabs Resumen/Historia/Comentarios) |
+| Riel der | `.rail-right` | mini-mapa · `WordcloudTabs` (temas/términos/autores) · `DendrogramTree` |
 
-## Toggle del centro (paper Twitter/X)
-En el topbar, `Cluster ⇄ Colaboración` → `store.setCenterView()`. "Colaboración"
-muestra la **red de devs** (`CollaborationGraph`, datos de
-`/api/graph/cluster/{id}/collaboration`, layout ForceAtlas2). Clic en un nodo →
-`store.selectDev` → la tarjeta del dev aparece en el riel izq (`ClusterOverview`).
+## Toggle del centro
+En el topbar, `Mapa ⇄ Cluster ⇄ Colaboración` → `store.setCenterView()`. Es el
+**único** control que cambia lo que se dibuja en el lienzo; el resto de la
+pantalla no se mueve. "Cluster" y "Colaboración" quedan deshabilitados mientras
+no haya cluster abierto. "Colaboración" muestra la **red de devs**
+(`CollaborationGraph`, datos de `/api/graph/cluster/{id}/collaboration`, layout
+ForceAtlas2). Clic en un nodo → `store.selectDev` → la tarjeta del dev aparece en
+el riel izq (`ClusterOverview`).
 
-## Componentes nuevos de esta iteración
+Mientras el lienzo central muestra el mapa, el mini-mapa del riel derecho cede el
+turno (conserva su alto, sin dibujar) para no tener dos renderizadores Sigma
+sobre el mismo grafo.
+
+## Componentes
 `BugDetail.vue` (reemplaza BugInspector+modal), `WordcloudTabs.vue`,
-`ClusterOverview.vue`, `ActivityChart.vue`, `CollaborationGraph.vue`.
+`ClusterOverview.vue`, `CollaborationGraph.vue`.
 **Huérfanos** (ya no se importan): `BugInspector.vue`, `BugDock.vue`.
+**Retirado**: `ActivityChart.vue` (actividad y crecimiento mensual). Ninguna
+tarea del análisis D1--D4 lo usaba y el paper no apoyaba ningún resultado en él.
+El endpoint `/api/graph/cluster/{id}/activity` sigue existiendo en el backend,
+sin consumidor.
 
 ## Datos / store
-`store.centerView` ('cluster'|'collab'), `store.activity`, `store.collaboration`,
-`store.selectedDev`, `store.setCenterView()`, `store.selectDev()`. `activity` se
-carga con el cluster; `collaboration` es perezosa (al pasar a 'collab').
+`store.centerView` ('map'|'cluster'|'collab', arranca en 'map'),
+`store.collaboration`, `store.selectedDev`, `store.setCenterView()`,
+`store.selectDev()`. `collaboration` es perezosa (al pasar a 'collab').
 
 ## No romper
 - `GraphCanvas` difiere init de Sigma hasta tener tamaño (size-aware) — vale para
@@ -54,3 +65,5 @@ carga con el cluster; `collaboration` es perezosa (al pasar a 'collab').
   desborde.
 - El click en la nube del bug (WordcloudTabs) filtra comentarios → `BugDetail`
   cambia a la pestaña Comentarios; la del cluster filtra el grafo (searchQuery).
+- Los paneles deslizantes (árbol de tópicos, perfiles) se superponen al armazón:
+  no deben empujarlo ni redimensionarlo.

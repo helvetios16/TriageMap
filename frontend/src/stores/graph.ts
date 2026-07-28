@@ -9,7 +9,6 @@ import {
   type TfidfTerm,
   type BugComment,
   type TimelineEvent,
-  type ClusterActivity,
   type ClusterCollaboration,
   type TriageRecommendation,
   type SemanticPoints,
@@ -17,6 +16,7 @@ import {
 } from '@/api'
 
 export type ViewMode = 'clusters' | 'cluster'
+export type CenterView = 'map' | 'cluster' | 'collab'
 
 export const useGraphStore = defineStore('graph', () => {
   const clusters = ref<ClusterSummary[]>([])
@@ -31,9 +31,10 @@ export const useGraphStore = defineStore('graph', () => {
   const authorWordcloud = ref<WordCount[]>([])
   const comments = ref<BugComment[]>([])
   const timeline = ref<TimelineEvent[]>([])
-  // Vista del centro: grafo del cluster ↔ red de colaboración de devs (paper Twitter/X)
-  const centerView = ref<'cluster' | 'collab'>('cluster')
-  const activity = ref<ClusterActivity | null>(null)
+  // Lienzo central: mapa semántico ↔ grafo del cluster ↔ red de colaboración.
+  // El armazón de la pantalla no cambia nunca; lo único que cambia es qué se
+  // dibuja en el centro, y eso lo decide este único estado.
+  const centerView = ref<CenterView>('map')
   const collaboration = ref<ClusterCollaboration | null>(null)
   const collabLoading = ref(false)
   const selectedDev = ref<string | null>(null)
@@ -94,8 +95,7 @@ export const useGraphStore = defineStore('graph', () => {
         clusters.value = cls
       }
       viewMode.value = 'clusters'
-      centerView.value = 'cluster'
-      activity.value = null
+      centerView.value = 'map'
       collaboration.value = null
       selectedDev.value = null
       clusterGraph.value = null
@@ -120,7 +120,7 @@ export const useGraphStore = defineStore('graph', () => {
     searchQuery.value = ''
     try {
       selectedClusterId.value = id
-      const [graph, wc, dendro, act] = await Promise.all([
+      const [graph, wc, dendro] = await Promise.all([
         api.getCluster(id),
         // Nube del cluster por c-TF-IDF (términos distintivos); si no hay tablas v2,
         // cae a la nube de frecuencia cruda.
@@ -129,12 +129,10 @@ export const useGraphStore = defineStore('graph', () => {
           .then((ts) => ts.map((t) => ({ word: t.word, count: t.weight })))
           .catch(() => api.getClusterWordcloud(id)),
         api.getDendrogram(id).catch(() => null),
-        api.getClusterActivity(id).catch(() => null),
       ])
       clusterGraph.value = graph
       clusterWordcloud.value = wc
       dendrogram.value = dendro
-      activity.value = act
       viewMode.value = 'cluster'
       centerView.value = 'cluster'
       collaboration.value = null
@@ -292,8 +290,8 @@ export const useGraphStore = defineStore('graph', () => {
     return new Set(dists.slice(0, TREE_NEIGHBORS_K).map((x) => x.bug))
   })
 
-  // Centro: alternar grafo del cluster ↔ red de colaboración (carga perezosa)
-  async function setCenterView(v: 'cluster' | 'collab') {
+  // Centro: alternar mapa ↔ grafo del cluster ↔ red de colaboración (carga perezosa)
+  async function setCenterView(v: CenterView) {
     centerView.value = v
     if (v === 'collab' && !collaboration.value && selectedClusterId.value != null) {
       collabLoading.value = true
@@ -336,7 +334,6 @@ export const useGraphStore = defineStore('graph', () => {
     comments,
     timeline,
     centerView,
-    activity,
     collaboration,
     collabLoading,
     selectedDev,

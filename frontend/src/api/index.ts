@@ -67,14 +67,6 @@ export interface BugComment {
   reactions?: number | null
 }
 
-export interface ClusterActivity {
-  months: string[]
-  opened: number[]
-  comments: number[]
-  assigned: number[]
-  closed: number[]
-}
-
 export interface CollabNode {
   login: string
   role: string | null
@@ -206,7 +198,6 @@ export const api = {
   getClusters: () => get<ClusterSummary[]>('/graph/clusters'),
   getPoints: () => get<SemanticPoints>('/graph/points'),
   getCluster: (id: number) => get<ClusterGraph>(`/graph/cluster/${id}`),
-  getClusterActivity: (id: number) => get<ClusterActivity>(`/graph/cluster/${id}/activity`),
   getClusterCollaboration: (id: number) =>
     get<ClusterCollaboration>(`/graph/cluster/${id}/collaboration`),
   getClusterPreview: (id: number) => get<ClusterPreview>(`/graph/cluster/${id}/preview`),
