@@ -1,0 +1,40 @@
+# Qué NO subir en `railway up --no-gitignore`.
+#
+# Hace falta porque el despliegue necesita un archivo que git ignora
+# (backend/db/openj9_window.db), así que hay que desactivar el filtro de
+# .gitignore con --no-gitignore. Al hacerlo se cae TODO el filtrado: sin este
+# archivo la subida pasa de ~65 MB a 620 MB y Cloudflare la rechaza con un 413.
+#
+# El .dockerignore NO gobierna esta subida —solo el build—, por eso las
+# exclusiones están duplicadas aquí.
+#
+# Los datasets se listan uno por uno en vez de usar `backend/db/*.db` con una
+# negación `!openj9_window.db`: así no depende de que el filtro soporte
+# negaciones, que es justo lo que no está documentado.
+
+.git
+.claude
+.antigravitycli
+.DS_Store
+doc
+
+# Dependencias y artefactos: la imagen los reconstruye
+backend/.venv
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc
+
+# Parquet de origen (230 MB): solo los usa scripts/precompute.py
+backend/data
+
+# Datasets que NO se despliegan. Se queda únicamente openj9_window.db (~62 MB),
+# que es el default de app/database.py y el que el Dockerfile hornea.
+backend/db/bugsrepo.db
+backend/db/bugsrepo_sample.db
+backend/db/bugsrepo_sample_mpnet.db
+backend/db/openj9_full.db
+backend/db/openj9_train50.db
+backend/db/_smoke_mpnet.db
+
+*.log

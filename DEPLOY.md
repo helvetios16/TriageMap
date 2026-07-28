@@ -15,14 +15,21 @@ De ahí se siguen dos cosas:
    camino construye sin datos y el build falla en el `COPY` de la base.
    Hay que desplegar desde una máquina que tenga `backend/db/openj9_window.db`.
 2. **`railway up` respeta `.gitignore` por defecto**, así que sin el flag
-   `--no-gitignore` sube el proyecto *sin* la base y ocurre lo mismo. Con el
-   flag, quien decide qué se sube es `.dockerignore`, que ya excluye los
-   datasets pesados y vuelve a incluir solo el que hace falta:
+   `--no-gitignore` sube el proyecto *sin* la base y ocurre lo mismo.
 
-   ```
-   backend/db/*.db
-   !backend/db/openj9_window.db
-   ```
+Y de ahí sale la segunda trampa, encadenada a la primera:
+
+3. **`--no-gitignore` desactiva TODO el filtrado, y `.dockerignore` no lo
+   sustituye.** `.dockerignore` gobierna el *build*, no la *subida*. Sin
+   `.railwayignore` el envío pasa de ~65 MB a **620 MB** y Cloudflare lo corta
+   con un `413 Payload Too Large` — que es exactamente lo que ocurrió en el
+   primer intento de despliegue.
+
+   Por eso existe `.railwayignore`, que repite las exclusiones y lista los
+   datasets a descartar **uno por uno**, en vez de usar `backend/db/*.db` con
+   una negación `!backend/db/openj9_window.db`: que el filtro de Railway
+   soporte negaciones no está documentado, y no vale la pena apostar el
+   despliegue a eso.
 
 ## Railway
 
@@ -33,6 +40,8 @@ railway init
 railway up --no-gitignore   # ← sin el flag se despliega sin la base
 railway domain              # asigna la URL pública
 ```
+
+Desplegado en <https://triagemap-production.up.railway.app>.
 
 `railway.json` fija el builder a `DOCKERFILE` para que no intente Nixpacks, y
 apunta el healthcheck a `/api/graph/clusters` en vez de a `/`: ese endpoint lee
