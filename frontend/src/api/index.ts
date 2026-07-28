@@ -148,6 +148,21 @@ export interface TriageRecommendation {
   baseline?: BaselineContrast | null
 }
 
+// Concentración del tema frente a la del subsistema que lo contiene.
+export interface TopicConcentration {
+  cluster_id: number
+  n_closed: number
+  n_labeled: number
+  top_closer: string | null
+  topic_share: number
+  dominant_component: string | null
+  component_share: number
+  component_closes: number
+  purity: number
+  transversal: boolean
+  hidden: boolean
+}
+
 export interface ClusterPreview {
   cluster_id: number
   top_components: { name: string; count: number }[]
@@ -235,4 +250,5 @@ export const api = {
     get<ClusterTerm[]>(`/topics/terms-agg?clusters=${ids.join(',')}`),
   getClusterDevelopers: (id: number) => get<ClusterDeveloper[]>(`/topics/cluster/${id}/developers`),
   getDevelopers: (limit = 50) => get<UserProfile[]>(`/topics/developers?limit=${limit}`),
+  getConcentration: () => get<TopicConcentration[]>('/topics/concentration'),
 }

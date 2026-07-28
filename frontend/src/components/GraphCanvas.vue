@@ -46,7 +46,18 @@ let resizeObserver: ResizeObserver | null = null
 
 // Overlay SVG sobre el canvas: líneas + marcadores de cluster (en el mapa).
 interface OLine { x1: number; y1: number; x2: number; y2: number }
-interface ONode { x: number; y: number; r: number; color: string; label: string; primary: boolean }
+interface ONode {
+  x: number
+  y: number
+  r: number
+  color: string
+  label: string
+  primary: boolean
+  // Marca de diagnóstico: el tema depende de una sola persona y el subsistema
+  // que lo contiene no lo delata. Va como anillo aparte para no competir con el
+  // color de cluster, que es lo que organiza el mapa.
+  hidden?: boolean
+}
 const overlayLines = ref<OLine[]>([])
 const overlayNodes = ref<ONode[]>([])
 
@@ -166,6 +177,25 @@ function updateOverlay() {
           nodes.push({ x: p.x, y: p.y, r: 6, color: clusterColor(cid),
                        label: `#${cid}`, primary: false })
         }
+      }
+    }
+
+    // Marca de concentración oculta, siempre visible en el mapa: los temas que
+    // dependen de una sola persona sin que su subsistema lo delate. Se dibuja
+    // como anillo sobre el centroide del tema, encima de la nube de puntos.
+    if (mode.value === 'map' && store.hiddenTopics.size) {
+      // El radio se escala con el lienzo: el mini-mapa del riel usa el mismo
+      // componente, y un anillo fijo lo taparía entero.
+      const box = container.value
+      const side = box ? Math.min(box.offsetWidth, box.offsetHeight) : 400
+      const r = Math.max(4, Math.min(13, side * 0.028))
+      const marked = new Set(nodes.map((n) => n.label))
+      for (const c of store.clusters) {
+        if (!store.hiddenTopics.has(c.cluster_id)) continue
+        if (marked.has(`#${c.cluster_id}`)) continue
+        const p = renderer.graphToViewport({ x: c.x, y: c.y })
+        nodes.push({ x: p.x, y: p.y, r, color: 'transparent',
+                     label: `#${c.cluster_id}`, primary: false, hidden: true })
       }
     }
   }
@@ -461,6 +491,16 @@ watch(
   () => store.statusFilter,
   () => renderer?.refresh(),
 )
+// El diagnóstico de concentración llega por red después del primer render, así
+// que hay que rehacer el overlay cuando aparece: el marcador vive ahí, no en el
+// grafo, y sin esto no se dibujaría hasta el siguiente pan o zoom.
+watch(
+  () => store.hiddenTopics,
+  () => {
+    updateOverlay()
+    renderer?.refresh()
+  },
+)
 watch(
   () => store.componentFilter,
   () => renderer?.refresh(),
@@ -532,8 +572,15 @@ watch(isLight, () => {
         :y2="l.y2"
       />
       <g v-for="(n, i) in overlayNodes" :key="'n' + i" :transform="`translate(${n.x},${n.y})`">
-        <circle :r="n.r" :fill="n.color" :class="{ primary: n.primary }" />
-        <text :x="n.r + 4" y="4" :class="{ primary: n.primary }">{{ n.label }}</text>
+        <template v-if="n.hidden">
+          <circle :r="n.r" class="hidden-ring" />
+          <circle :r="2" class="hidden-dot" />
+          <title>Tema con concentración oculta por el campo declarado</title>
+        </template>
+        <template v-else>
+          <circle :r="n.r" :fill="n.color" :class="{ primary: n.primary }" />
+          <text :x="n.r + 4" y="4" :class="{ primary: n.primary }">{{ n.label }}</text>
+        </template>
       </g>
     </svg>
   </div>
@@ -585,6 +632,18 @@ watch(isLight, () => {
 .tree-links circle.primary {
   stroke: #fff;
   stroke-width: 2.5;
+}
+/* Marca de concentración oculta: anillo, no relleno, para no disputarle el
+   color de cluster a la nube de puntos, que es lo que organiza el mapa. */
+.tree-links circle.hidden-ring {
+  fill: rgba(245, 158, 11, 0.12);
+  stroke: #f59e0b;
+  stroke-width: 2.2;
+  stroke-dasharray: 5 3.5;
+}
+.tree-links circle.hidden-dot {
+  fill: #f59e0b;
+  stroke: none;
 }
 .tree-links text {
   fill: #cbd5e1;

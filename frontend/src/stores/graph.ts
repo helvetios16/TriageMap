@@ -13,6 +13,7 @@ import {
   type TriageRecommendation,
   type SemanticPoints,
   type Dendrogram,
+  type TopicConcentration,
 } from '@/api'
 
 export type ViewMode = 'clusters' | 'cluster'
@@ -59,6 +60,27 @@ export const useGraphStore = defineStore('graph', () => {
   let focusNonce = 0
   // Grupo (hover de una rama interna del árbol): clusters hijos resaltados juntos
   const groupClusters = ref<Set<number>>(new Set())
+
+  // Concentración por tema frente a su subsistema. Se carga una vez, porque no
+  // depende de la navegación: es una propiedad del corpus, no de la selección.
+  const concentration = ref<Map<number, TopicConcentration>>(new Map())
+  const hiddenTopics = computed(
+    () => new Set([...concentration.value.values()].filter((c) => c.hidden).map((c) => c.cluster_id)),
+  )
+  function concentrationOf(cid: number | null): TopicConcentration | null {
+    return cid == null ? null : (concentration.value.get(cid) ?? null)
+  }
+  async function loadConcentration() {
+    if (concentration.value.size) return
+    try {
+      const rows = await api.getConcentration()
+      concentration.value = new Map(rows.map((r) => [r.cluster_id, r]))
+    } catch {
+      // Dataset sin cerrador registrado (p. ej. Mozilla): el diagnóstico no aplica
+      // y la interfaz sigue funcionando sin las marcas.
+      concentration.value = new Map()
+    }
+  }
 
   async function loadClusters() {
     loading.value = true
@@ -354,6 +376,10 @@ export const useGraphStore = defineStore('graph', () => {
     primaryCluster,
     focusSignal,
     groupClusters,
+    concentration,
+    hiddenTopics,
+    concentrationOf,
+    loadConcentration,
     setGroup,
     clearGroup,
     treeNeighbors,

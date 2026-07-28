@@ -262,6 +262,7 @@ function handleKeydown(e: KeyboardEvent) {
 
 onMounted(async () => {
   await store.loadPoints() // siempre carga el mapa (contexto base)
+  store.loadConcentration() // marcas de concentración oculta; no bloquea el primer render
   await syncFromRoute() // restaura cluster/bug si la URL los trae (deep-link)
   window.addEventListener('keydown', handleKeydown)
 })
@@ -568,6 +569,11 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
             ? 'Nodos = desarrolladores del cluster · flechas = asignatario → cerrador'
             : 'Clic en un bug (árbol o grafo) para inspeccionarlo · Esc para volver' }}
       </span>
+      <!-- La marca solo tiene sentido mientras se ve el mapa completo -->
+      <span v-if="store.centerView === 'map' && store.hiddenTopics.size" class="legend-hidden">
+        <i /> {{ store.hiddenTopics.size }} tema{{ store.hiddenTopics.size === 1 ? '' : 's' }} con
+        concentración oculta por el campo
+      </span>
     </footer>
   </div>
 </template>
@@ -728,6 +734,8 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 
 .legend { height: 36px; display: flex; align-items: center; gap: 16px; padding: 0 20px; background: var(--c-panel); border-top: 1px solid var(--c-line); flex-shrink: 0; }
 .legend-hint { font-size: 12px; color: var(--c-dim2); margin-left: auto; }
+.legend-hidden { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #f59e0b; }
+.legend-hidden i { width: 9px; height: 9px; border-radius: 50%; border: 1.6px dashed #f59e0b; display: inline-block; }
 
 .cluster-preview-card {
   position: fixed; top: 64px; right: 16px; width: 340px; background: var(--c-panel); border: 1px solid var(--c-line2);

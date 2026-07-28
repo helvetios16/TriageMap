@@ -46,6 +46,31 @@ class UserProfile(BaseModel):
     top_components: dict[str, float]
 
 
+# ── Concentración oculta por el campo declarado ───────────────────────────────
+# Un tema puede depender de una sola persona sin que el subsistema que lo
+# contiene lo delate: el mismo desarrollador que cierra la mitad del tema queda
+# muy por debajo de ese umbral dentro del subsistema. La agregación por
+# componente promedia esa dependencia y la borra. Estos umbrales fijan el
+# criterio del diagnóstico.
+MIN_CLOSES = 20        # mínimo de cierres para que el tema entre en el análisis
+DOMINANCE = 0.5        # cuota a partir de la cual un cerrador domina
+MAJORITY = 0.5         # pureza a partir de la cual el tema está alineado con un subsistema
+
+
+class TopicConcentration(BaseModel):
+    cluster_id: int
+    n_closed: int              # cierres con cerrador conocido en el tema
+    n_labeled: int             # incidencias del tema con componente declarado
+    top_closer: str | None     # cerrador dominante del tema
+    topic_share: float         # su cuota dentro del tema
+    dominant_component: str | None  # subsistema mayoritario del tema
+    component_share: float     # cuota del MISMO cerrador dentro de ese subsistema
+    component_closes: int      # cierres totales del subsistema
+    purity: float              # cuota del subsistema mayoritario en el tema
+    transversal: bool          # el tema no cabe en ningún subsistema (pureza < 0.5)
+    hidden: bool               # domina el tema pero no el subsistema que lo contiene
+
+
 def _require(db: DB, table: str):
     try:
         db.execute(f"SELECT 1 FROM {table} LIMIT 1")
@@ -113,6 +138,85 @@ def get_cluster_developers(cluster_id: int, db: DB, limit: int = 10):
         (cluster_id, limit),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+@router.get("/concentration", response_model=list[TopicConcentration])
+def get_concentration(db: DB, only_hidden: bool = False):
+    """Diagnóstico de concentración por tema, comparado con su subsistema.
+
+    Un tema se marca cuando su cerrador dominante cierra al menos la mitad de
+    las incidencias del tema y ese MISMO cerrador queda por debajo de la mitad
+    dentro del subsistema mayoritario del tema. Ahí el campo declarado esconde
+    una dependencia de una sola persona, porque agrega sobre un conjunto en el
+    que esa persona no destaca.
+
+    Se restringe a los temas con al menos MIN_CLOSES cierres: por debajo, la
+    cuota del cerrador dominante es demasiado inestable para leerla.
+    """
+    has_extra = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bug_extra'"
+    ).fetchone() is not None
+    if not has_extra:
+        raise HTTPException(
+            status_code=503,
+            detail="Tabla 'bug_extra' ausente: este dataset no registra quién cerró cada incidencia.",
+        )
+
+    rows = db.execute(
+        "SELECT b.cluster_id AS cid, TRIM(COALESCE(b.component,'')) AS comp, "
+        "       TRIM(COALESCE(e.closer,'')) AS closer "
+        "FROM bugs b LEFT JOIN bug_extra e ON e.bug_id = b.bug_id"
+    ).fetchall()
+
+    # Conteos por tema y, en paralelo, por subsistema (para el contraste).
+    topics: dict[int, dict] = {}
+    comp_by_dev: dict[str, dict[str, int]] = {}
+    comp_total: dict[str, int] = {}
+    for r in rows:
+        cid, comp, closer = r["cid"], r["comp"], r["closer"]
+        if closer.lower() in NOBODY or "[bot]" in closer.lower():
+            closer = ""
+        t = topics.setdefault(cid, {"comp": {}, "clo": {}})
+        if comp:
+            t["comp"][comp] = t["comp"].get(comp, 0) + 1
+        if closer:
+            t["clo"][closer] = t["clo"].get(closer, 0) + 1
+            if comp:
+                comp_by_dev.setdefault(comp, {})
+                comp_by_dev[comp][closer] = comp_by_dev[comp].get(closer, 0) + 1
+                comp_total[comp] = comp_total.get(comp, 0) + 1
+
+    out: list[dict] = []
+    for cid, t in sorted(topics.items()):
+        n_closed = sum(t["clo"].values())
+        n_labeled = sum(t["comp"].values())
+        if n_closed < MIN_CLOSES or not t["clo"]:
+            continue
+        dev, dn = max(t["clo"].items(), key=lambda kv: kv[1])
+        topic_share = dn / n_closed
+        dom_comp, dom_n = (
+            max(t["comp"].items(), key=lambda kv: kv[1]) if t["comp"] else (None, 0)
+        )
+        purity = dom_n / n_labeled if n_labeled else 0.0
+        total_c = comp_total.get(dom_comp, 0) if dom_comp else 0
+        comp_share = (comp_by_dev.get(dom_comp, {}).get(dev, 0) / total_c) if total_c else 0.0
+        row = {
+            "cluster_id": cid,
+            "n_closed": n_closed,
+            "n_labeled": n_labeled,
+            "top_closer": dev,
+            "topic_share": round(topic_share, 3),
+            "dominant_component": dom_comp,
+            "component_share": round(comp_share, 3),
+            "component_closes": total_c,
+            "purity": round(purity, 3),
+            "transversal": purity < MAJORITY,
+            "hidden": topic_share >= DOMINANCE and comp_share < DOMINANCE,
+        }
+        if only_hidden and not row["hidden"]:
+            continue
+        out.append(row)
+    return out
 
 
 @router.get("/developers", response_model=list[UserProfile])

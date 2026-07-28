@@ -30,6 +30,12 @@ const top = computed(() =>
 const dev = computed(() =>
   store.selectedDev ? store.collaboration?.nodes.find((n) => n.login === store.selectedDev) : null,
 )
+
+// Concentración del tema frente a la del subsistema que lo contiene. Cuando el
+// mismo desarrollador domina el tema pero no el subsistema, el campo declarado
+// esconde la dependencia: agregando por componente esa persona no destaca.
+const conc = computed(() => store.concentrationOf(store.selectedClusterId))
+const pct = (v: number) => `${(v * 100).toFixed(1)} %`
 </script>
 
 <template>
@@ -38,6 +44,39 @@ const dev = computed(() =>
       <h4>Cluster #{{ store.selectedClusterId }}</h4>
       <span class="pill">{{ nBugs.toLocaleString() }} bugs</span>
     </div>
+
+    <!-- Concentración que el componente declarado no delata -->
+    <div v-if="conc && conc.hidden" class="hidden-conc">
+      <div class="hc-head">
+        <span class="hc-mark" />
+        <span class="hc-title">Concentración oculta por el campo</span>
+      </div>
+      <p class="hc-body">
+        <strong>{{ conc.top_closer }}</strong> cierra el
+        <strong>{{ pct(conc.topic_share) }}</strong> de este tema, pero solo el
+        <strong>{{ pct(conc.component_share) }}</strong> de
+        <code>{{ conc.dominant_component }}</code
+        >, el subsistema donde más vive.
+      </p>
+      <p class="hc-note">
+        Mirando el campo declarado esta dependencia no se ve:
+        <code>{{ conc.dominant_component }}</code> agrega
+        {{ conc.component_closes.toLocaleString('es') }} cierres y ahí esa persona no destaca.
+        <span v-if="conc.transversal">
+          El tema además es transversal: su subsistema mayoritario solo cubre
+          {{ pct(conc.purity) }} de sus incidencias etiquetadas.
+        </span>
+      </p>
+    </div>
+
+    <!-- Sin dependencia oculta: se dice también, para que la ausencia sea legible -->
+    <p v-else-if="conc" class="hc-clean">
+      Sin concentración oculta · el cerrador dominante cierra
+      {{ pct(conc.topic_share) }} del tema
+      <span v-if="conc.dominant_component">
+        y {{ pct(conc.component_share) }} de <code>{{ conc.dominant_component }}</code>
+      </span>
+    </p>
 
     <!-- Dev seleccionado en la red de colaboración -->
     <div v-if="dev" class="devcard">
@@ -253,5 +292,62 @@ const dev = computed(() =>
   text-transform: uppercase;
   color: var(--c-dim);
   letter-spacing: 0.4px;
+}
+
+/* Concentración que el campo declarado no delata */
+.hidden-conc {
+  border: 1px solid var(--c-line2);
+  border-left: 3px solid #f59e0b;
+  border-radius: 8px;
+  background: var(--c-bg);
+  padding: 8px 10px;
+}
+.hc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.hc-mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex: none;
+}
+.hc-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #f59e0b;
+}
+.hc-body {
+  margin: 0 0 5px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--c-tx2);
+}
+.hc-body strong {
+  color: var(--c-tx);
+}
+.hc-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--c-mut);
+}
+.hc-body code,
+.hc-note code,
+.hc-clean code {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.92em;
+  color: var(--c-tx2);
+}
+.hc-clean {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--c-mut);
 }
 </style>
