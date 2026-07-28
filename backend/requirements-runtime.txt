@@ -1,0 +1,12 @@
+# Dependencias SOLO de ejecución de la API.
+#
+# Deliberadamente NO es pyproject.toml: ahí viven además numpy, pandas,
+# scikit-learn, scipy, umap-learn, pyarrow, networkx y rank-bm25, que usa
+# únicamente scripts/precompute.py para construir la base. La app servida
+# (app/) importa nada más fastapi, pydantic y stdlib (sqlite3, json, os,
+# pathlib, datetime, math), así que la imagen de despliegue se ahorra todo
+# el bloque científico.
+#
+# Si algún día un router importa numpy, hay que añadirlo aquí a mano.
+fastapi>=0.136.3
+uvicorn[standard]>=0.47.0

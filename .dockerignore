@@ -1,0 +1,19 @@
+.git
+.claude
+.antigravitycli
+.DS_Store
+doc
+
+# Dependencias y artefactos: la imagen los reconstruye
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+frontend/dist
+
+# Datos pesados: solo entra la DB que el Dockerfile copia explícitamente
+backend/data
+backend/db/*.db
+!backend/db/openj9_window.db
+
+*.log
