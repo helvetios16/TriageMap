@@ -123,11 +123,29 @@ export interface ActualCloser {
   cluster_closed: number
 }
 
+// Línea base fija: lo que propondría la sola frecuencia de cierres, sin leer el
+// texto. Es idéntica para toda incidencia; sirve para ver cuánto del acierto del
+// modelo es señal semántica y cuánto es el reparto del trabajo que ya venía dado.
+export interface BaselineDev {
+  developer: string
+  closed: number
+  share: number
+  also_in_model: boolean
+}
+
+export interface BaselineContrast {
+  developers: BaselineDev[]
+  total_closes: number
+  overlap: number // nombres compartidos entre la línea base y el top-k del modelo
+  closer_rank: number | null // posición del cerrador real en la línea base
+}
+
 export interface TriageRecommendation {
   bug_id: number
   considered: number
   candidates: RecommendedDev[]
   actual_closer?: ActualCloser | null
+  baseline?: BaselineContrast | null
 }
 
 export interface ClusterPreview {

@@ -12,6 +12,17 @@ const expanded = ref<string | null>(null)
 const candidates = computed(() => props.recommendation?.candidates ?? [])
 const considered = computed(() => props.recommendation?.considered ?? 0)
 
+// Línea base fija: el ranking que produce la sola frecuencia de cierres. No lee
+// el texto y es idéntica para cualquier incidencia, así que cada nombre que
+// comparte con el modelo es acierto que el reparto del trabajo ya explicaba.
+const showBaseline = ref(false)
+const baseline = computed(() => props.recommendation?.baseline ?? null)
+const overlapPct = computed(() => {
+  const b = baseline.value
+  if (!b || !candidates.value.length) return 0
+  return Math.round((b.overlap / Math.min(b.developers.length, candidates.value.length)) * 100)
+})
+
 // Realidad del bug: quién lo cerró (ground truth) y si está cerrado. Permite
 // CONTRASTAR la recomendación con quien realmente lo resolvió.
 // Contraste con el ground truth: el cerrador real llega APARTE del ranking s_d
@@ -198,6 +209,44 @@ const summary = computed(() => {
     <div v-else class="empty">
       Sin bugs similares resueltos con responsable — no hay evidencia suficiente para
       recomendar.
+    </div>
+
+    <!-- Contraste con la línea base: qué propondría la sola concentración -->
+    <div v-if="baseline && baseline.developers.length" class="baseline">
+      <button class="bl-head" @click="showBaseline = !showBaseline">
+        <span class="bl-title">
+          Línea base sin leer el texto
+          <span class="bl-badge" :class="{ warn: overlapPct >= 50 }">
+            {{ baseline.overlap }} de {{ Math.min(baseline.developers.length, candidates.length) }}
+            nombres compartidos
+          </span>
+        </span>
+        <span class="chevron" :class="{ open: showBaseline }">›</span>
+      </button>
+
+      <div v-if="showBaseline" class="bl-body">
+        <p class="bl-note">
+          Ranking por frecuencia de cierres sobre {{ baseline.total_closes.toLocaleString('es') }}
+          cierres del corpus. Es <strong>el mismo para toda incidencia</strong>: ignora de qué
+          trata. Lo que el modelo comparte con él no es señal semántica sino reparto del trabajo.
+        </p>
+        <ol class="bl-list">
+          <li v-for="(b, i) in baseline.developers" :key="b.developer">
+            <span class="bl-rank">{{ i + 1 }}</span>
+            <span class="bl-name" :class="{ shared: b.also_in_model }" :title="b.developer">
+              {{ shortName(b.developer) }}
+            </span>
+            <span v-if="b.also_in_model" class="bl-chip">en el modelo</span>
+            <span class="bl-share">{{ Math.round(b.share * 100) }}%</span>
+          </li>
+        </ol>
+        <p v-if="baseline.closer_rank" class="bl-note">
+          El cerrador real ocupa el puesto <strong>#{{ baseline.closer_rank }}</strong> de esta
+          lista fija<span v-if="actualCloser && actualCloser.rank">, y el
+          <strong>#{{ actualCloser.rank }}</strong> en el ranking del modelo</span
+          ><span v-else-if="actualCloser">, y el modelo no lo propone</span>.
+        </p>
+      </div>
     </div>
   </div>
 </template>
@@ -578,5 +627,103 @@ const summary = computed(() => {
 .summary-conf strong {
   color: #a5b4fc;
   text-transform: capitalize;
+}
+
+/* Contraste con la línea base fija (frecuencia de cierres, sin leer el texto) */
+.baseline {
+  margin-top: 10px;
+  border-top: 1px solid var(--c-line);
+  padding-top: 8px;
+}
+.bl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 3px 0;
+  cursor: pointer;
+  text-align: left;
+  color: var(--c-tx2);
+}
+.bl-head:hover {
+  color: var(--c-tx);
+}
+.bl-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.bl-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--c-mut);
+  background: var(--c-panel);
+  border: 1px solid var(--c-line2);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.bl-badge.warn {
+  color: #fbbf24;
+  border-color: #5b4720;
+}
+.bl-body {
+  margin-top: 6px;
+}
+.bl-note {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--c-mut);
+  margin: 0 0 6px;
+}
+.bl-note strong {
+  color: var(--c-tx2);
+}
+.bl-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.bl-list li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px 2px 0;
+  font-size: 11px;
+}
+.bl-rank {
+  width: 13px;
+  text-align: right;
+  color: var(--c-mut);
+  font-variant-numeric: tabular-nums;
+}
+.bl-name {
+  color: var(--c-tx2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bl-name.shared {
+  color: #fbbf24;
+  font-weight: 600;
+}
+.bl-chip {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  border: 1px solid #5b4720;
+  border-radius: 999px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.bl-share {
+  margin-left: auto;
+  color: var(--c-mut);
+  font-variant-numeric: tabular-nums;
 }
 </style>

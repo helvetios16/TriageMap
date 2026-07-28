@@ -123,11 +123,34 @@ class ActualCloser(BaseModel):
     cluster_closed: int    # nº de cierres del cerrador en el cluster
 
 
+class BaselineDev(BaseModel):
+    """Un nombre de la línea base fija: frecuencia de cierres, sin leer el texto."""
+    developer: str
+    closed: int          # nº de cierres en todo el corpus
+    share: float         # cuota sobre los cierres con cerrador conocido
+    also_in_model: bool  # ¿aparece también en el top-k del modelo?
+
+
+class BaselineContrast(BaseModel):
+    """Ranking que propondría la sola concentración del trabajo.
+
+    Es FIJO: idéntico para cualquier incidencia, porque ignora su contenido. Se
+    reporta junto al ranking s_d para que el analista vea cuánto del acierto del
+    modelo es señal semántica y cuánto es el reparto del trabajo que el corpus ya
+    traía. Es el resultado de D4 llevado al caso concreto.
+    """
+    developers: list[BaselineDev]
+    total_closes: int  # cierres con cerrador conocido en todo el corpus
+    overlap: int       # cuántos nombres comparten la línea base y el modelo en el top-k
+    closer_rank: int | None = None  # posición del cerrador real en la línea base
+
+
 class TriageRecommendation(BaseModel):
     bug_id: int
     considered: int    # nº de bugs similares FIXED con assignee
     candidates: list[RecommendedDev]
     actual_closer: ActualCloser | None = None  # contraste (solo incidencias cerradas)
+    baseline: BaselineContrast | None = None   # línea base fija (D4)
 
 
 @router.get("/{bug_id}", response_model=BugDetail)
@@ -214,10 +237,65 @@ def get_features(bug_id: int, db: DB):
     return []
 
 
+def _frequency_baseline(db: sqlite3.Connection) -> tuple[list[dict], int]:
+    """Los k cerradores más frecuentes del corpus, con su cuota.
+
+    No mira la incidencia consultada: es la misma lista para todas. Sirve de
+    referencia contra la que juzgar el ranking s_d, porque un método que solo
+    reprodujera el reparto del trabajo daría exactamente esto.
+    """
+    if not _has_table(db, "bug_extra"):
+        return [], 0
+    rows = db.execute(
+        "SELECT closer, COUNT(*) AS n FROM bug_extra "
+        "WHERE closer IS NOT NULL AND TRIM(closer) <> '' "
+        "GROUP BY closer ORDER BY n DESC"
+    ).fetchall()
+    ranked = [
+        (r["closer"].strip(), r["n"])
+        for r in rows
+        if r["closer"].strip().lower() not in NOBODY and "[bot]" not in r["closer"].lower()
+    ]
+    total = sum(n for _, n in ranked)
+    if not total:
+        return [], 0
+    return [{"developer": d, "closed": n, "share": round(n / total, 3)} for d, n in ranked], total
+
+
 @router.get("/{bug_id}/recommend", response_model=TriageRecommendation)
 def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
     """Triaje explicable (demo): de los bugs similares ya RESUELTOS (FIXED),
-    rankea a quién los resolvió, ponderando por similitud y recencia (e^-λt)."""
+    rankea a quién los resolvió, ponderando por similitud y recencia (e^-λt).
+
+    Devuelve además la línea base fija por frecuencia de cierres, que ignora el
+    texto, para que el contraste entre ambas quede a la vista y no solo agregado.
+    """
+    baseline_all, baseline_total = _frequency_baseline(db)
+
+    def _baseline(model_devs: set[str], closer: str | None) -> dict | None:
+        if not baseline_all:
+            return None
+        head = baseline_all[:k]
+        rank = None
+        if closer:
+            for i, b in enumerate(baseline_all):
+                if b["developer"] == closer:
+                    rank = i + 1
+                    break
+        return {
+            "developers": [{**b, "also_in_model": b["developer"] in model_devs} for b in head],
+            "total_closes": baseline_total,
+            "overlap": sum(1 for b in head if b["developer"] in model_devs),
+            "closer_rank": rank,
+        }
+
+    def _real_closer() -> str | None:
+        if not _has_table(db, "bug_extra"):
+            return None
+        row = db.execute("SELECT closer FROM bug_extra WHERE bug_id = ?", (bug_id,)).fetchone()
+        c = (row["closer"] or "").strip() if row else ""
+        return c if c and c.lower() not in NOBODY and "[bot]" not in c.lower() else None
+
     # Vecinos por similitud coseno (en ambas direcciones de la arista)
     rows = db.execute(
         """
@@ -230,7 +308,8 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
         (bug_id, bug_id, bug_id, max_similar),
     ).fetchall()
     if not rows:
-        return {"bug_id": bug_id, "considered": 0, "candidates": []}
+        return {"bug_id": bug_id, "considered": 0, "candidates": [],
+                "baseline": _baseline(set(), _real_closer())}
 
     sim_by_id = {r["nbr"]: r["similarity"] for r in rows}
     ids = list(sim_by_id)
@@ -261,7 +340,8 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
         supporting.append((dev, b["bug_id"], b["summary"], sim_by_id[b["bug_id"]], b["last_change_time"]))
 
     if not supporting:
-        return {"bug_id": bug_id, "considered": 0, "candidates": []}
+        return {"bug_id": bug_id, "considered": 0, "candidates": [],
+                "baseline": _baseline(set(), _real_closer())}
 
     # Referencia para el decaimiento: la actividad más reciente del conjunto
     days = [d for d in (_parse_day(s[4]) for s in supporting) if d]
@@ -331,7 +411,8 @@ def recommend(bug_id: int, db: DB, k: int = 8, max_similar: int = 60):
             }
 
     return {"bug_id": bug_id, "considered": len(supporting),
-            "candidates": candidates, "actual_closer": actual_closer}
+            "candidates": candidates, "actual_closer": actual_closer,
+            "baseline": _baseline({c["developer"] for c in candidates}, _real_closer())}
 
 
 @router.get("/{bug_id}/neighbors", response_model=list[BugNeighbor])
